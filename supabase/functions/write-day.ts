@@ -5,6 +5,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { askJSON, findIdeas, MODE_TEXT } from "./ideas.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
+const escRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const km = (a: any, b: any) => {
   const R = 6371, r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
@@ -35,10 +36,30 @@ async function handle(req: Request) {
   }
   const located = all.filter((s: any) => s.places?.lat != null);
   const anchorSave: any = located.find((s: any) => s.id === body.anchor_save_id) ?? null;
-  const center = anchorSave ? { lat: anchorSave.places.lat, lng: anchorSave.places.lng, name: anchorSave.places.name }
+  const anchor0 = anchorSave ? { lat: anchorSave.places.lat, lng: anchorSave.places.lng, name: anchorSave.places.name }
     : (body.anchor && typeof body.anchor.lat === "number") ? body.anchor : null;
-  let pool: any[] = center ? located.map((s: any) => ({ ...s, d: km(center, s.places) })).filter((s: any) => s.d < 4).sort((a: any, b: any) => a.d - b.d).slice(0, 80) : located.slice(0, 150);
-  if (source === "saved" && !pool.length) return Response.json({ error: center ? "You don't have saved places within walking distance of there yet. Try “a mix” to add new ideas." : "None of your places have been looked up yet. Give it a few minutes." }, { status: 400, headers: cors });
+  let center: any = anchor0;
+  let radius = 4;
+  {
+    // Find the place they named (a city, neighborhood or ward) in their saved addresses.
+    const q = ` ${String(body.prompt ?? "").toLowerCase()} `;
+    const counts = new Map<string, number>();
+    for (const sv of located) for (const part of (sv.places.address ?? "").split(",")) {
+      const w = part.replace(/[0-9〒\-－]/g, "").replace(/\s+(ward|city|prefecture|district)$/i, "").trim().toLowerCase();
+      if (w.length > 2 && new RegExp(`[^a-z]${escRe(w)}[^a-z]`).test(q)) counts.set(w, (counts.get(w) ?? 0) + 1);
+    }
+    const term = [...counts.entries()].filter(([, n]) => n >= 2).sort((x, y) => x[1] - y[1])[0]?.[0];
+    const hits = term ? located.filter((sv: any) => (sv.places.address ?? "").toLowerCase().includes(term)) : [];
+    // Use the named place unless their starting point is already there.
+    if (term && hits.length && !(anchor0 && hits.some((h: any) => km(anchor0, h.places) < 30))) {
+      const med = (xs: number[]) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+      center = { lat: med(hits.map((h: any) => h.places.lat)), lng: med(hits.map((h: any) => h.places.lng)), name: term.replace(/\b\w/g, (c) => c.toUpperCase()), named: true };
+      radius = 12;
+    }
+  }
+  let pool: any[] = center ? located.map((s: any) => ({ ...s, d: km(center, s.places) })).filter((s: any) => s.d < radius).sort((a: any, b: any) => (b.note || b.my_review ? 1 : 0) - (a.note || a.my_review ? 1 : 0) || a.d - b.d).slice(0, 120) : [];
+  if (!center && source !== "new") return Response.json({ error: "Tell me where: name a city or neighborhood you've saved places in, or pick a starting point in Wander nearby." }, { status: 400, headers: cors });
+  if (source === "saved" && !pool.length) return Response.json({ error: "You don't have saved places near there yet. Try “a mix” to add new ideas." }, { status: 400, headers: cors });
   if (source === "new") pool = pool.slice(0, 25);
 
   const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -49,10 +70,10 @@ async function handle(req: Request) {
   let ideas: any[] = [];
   if (source !== "saved") {
     const where = center?.name && center.name !== "Where you are" ? ` near ${center.name}` : "";
-    ideas = await findIdeas(admin, [`${body.prompt}${where}`, prof?.taste ? `${prof.taste}${where}` : ""], center, 4000);
+    ideas = await findIdeas(admin, [`${body.prompt}${where}`, prof?.taste ? `${prof.taste}${where}` : ""], center, center?.named ? 10000 : 4000);
     const mine = new Set(located.map((s: any) => s.places.google_place_id));
     ideas = ideas.filter((x) => !mine.has(x.gid) && x.lat != null);
-    if (center) ideas = ideas.filter((x) => km(center, x) < 6);
+    if (center) ideas = ideas.filter((x) => km(center, x) < radius + 3);
   }
   if (!pool.length && !ideas.length) return Response.json({ error: "Couldn't find places for that. Try describing it differently." }, { status: 400, headers: cors });
 
@@ -64,10 +85,11 @@ async function handle(req: Request) {
   const newIdeas = ideas.map((x) => ({ id: "g:" + x.gid, name: x.name, kind: x.kind, address: x.address, lat: x.lat, lng: x.lng }));
 
   const sys = `You plan one day for a person. ${MODE_TEXT[source]}
+If none of their places fit the area they asked about, say so plainly and never switch to a different city or country.
 Saved places have plain ids; NEW_IDEAS have ids starting "g:". Only use ids from these lists.
-Write warmly, simply and specifically, like a friend who read their notes. Quote their notes when useful. For new ideas, say plainly why they fit this person's interests, and never invent facts like prices or hours. Respect opening hours when given. Order stops so the walking makes sense using coordinates; estimate walk minutes at about 80 m per minute, written like "12 min walk".
+Write warmly, simply and specifically, like a friend who read their notes. Quote their notes when useful. For new ideas, say plainly why they fit this person's interests, and never invent facts like prices or hours. Respect opening hours when given. Order stops so the walking makes sense using coordinates; estimate walk minutes at about 80 m per minute, written like "12 min walk"; if two stops are more than about 2.5 km apart, suggest a short train, bus or taxi instead, like "15 min by train". Group stops by neighborhood. If there is no fixed starting point, choose a good one yourself.
 Answer with the answer tool, in this shape: {"title": string, "stops": [{"time": "9:30", "id": string, "name": string, "walk": string, "why": string}], "left_out": [{"name": string, "why": string}]}. 4 to 9 stops.`;
-  const msg = `Their request: ${body.prompt}\n${center ? `Starting point: ${center.name ?? "where they are now"}\n` : ""}What they love, in their words: ${prof?.taste ?? "(not written yet)"}\nTHEIR SAVED PLACES:\n${JSON.stringify(places)}\nNEW_IDEAS:\n${JSON.stringify(newIdeas)}`;
+  const msg = `Their request: ${body.prompt}\n${center ? (center.named ? `Area: ${center.name} (only their places around here are included)\n` : `Starting point: ${center.name ?? "where they are now"}\n`) : ""}What they love, in their words: ${prof?.taste ?? "(not written yet)"}\nTHEIR SAVED PLACES:\n${JSON.stringify(places)}\nNEW_IDEAS:\n${JSON.stringify(newIdeas)}`;
   const plan: any = await askJSON(aKey, sys, msg, { type: "object", properties: { title: { type: "string" }, stops: { type: "array", items: { type: "object", properties: { time: { type: "string" }, id: { type: "string" }, name: { type: "string" }, walk: { type: "string" }, why: { type: "string" } }, required: ["time", "id", "name", "why"] } }, left_out: { type: "array", items: { type: "object", properties: { name: { type: "string" }, why: { type: "string" } }, required: ["name", "why"] } } }, required: ["title", "stops"] }, 3000);
   if (!plan) return Response.json({ error: "Couldn't plan the day right now. Try again in a minute." }, { status: 502, headers: cors });
   const byG = new Map(ideas.map((x) => ["g:" + x.gid, x]));
