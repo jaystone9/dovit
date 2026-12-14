@@ -1,6 +1,6 @@
 // wander.earth — your saved places, made personal.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
-import { ART, WOBBLE, FOOTER } from './art.js?v=10';
+import { ART, WOBBLE, FOOTER } from './art.js?v=11';
 
 const SUPABASE_URL = 'https://mlmupewmjcfrjckkurwu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Ed860HAepDUk5YUSam0M0Q_c3Tm1_2X';
@@ -83,9 +83,9 @@ async function loadSaves() {
 function render() {
   if (!S.user) return renderSignIn();
   const v = S.view;
-  const nav = [['nearby', 'Wander nearby'], ['day', 'Write me a day'], ['search', 'Search & lists'], ['add', 'Add places'], ['friends', 'Friends']];
+  const nav = [['nearby', 'Wander nearby'], ['map', 'Map'], ['day', 'Write me a day'], ['search', 'Search & lists'], ['add', 'Add places'], ['friends', 'Friends']];
   const body = S.loading ? `<div class="wrap"><p class="ital" style="font-size:24px">Gathering your places…</p></div>`
-    : v === 'nearby' ? viewNearby() : v === 'day' ? viewDay() : v === 'search' ? viewSearch() : v === 'add' ? viewAdd() : viewFriends();
+    : v === 'nearby' ? viewNearby() : v === 'map' ? viewMap() : v === 'day' ? viewDay() : v === 'search' ? viewSearch() : v === 'add' ? viewAdd() : viewFriends();
   const dot = S.requests ? '<i class="badge" aria-label="new friend request"></i>' : '';
   app.innerHTML = `
   <header class="top">
@@ -97,11 +97,12 @@ function render() {
   ${S.viewAs ? `<div class="banner"><span>You're viewing <strong>${esc(S.viewAsName)}</strong>'s account as beta admin. Anything you change is changed for them.</span><button class="link" data-act="back-to-me">Back to my atlas</button></div>` : ''}
   <div class="rule-art">${WOBBLE}</div>
   ${body}
-  <nav class="tabs" aria-label="Views">${tabBtn('nearby', 'Nearby', '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9" fill="none"/>')}${tabBtn('day', 'A day', '<path d="M4 6h16M4 12h10M4 18h13" fill="none"/>')}${tabBtn('search', 'Search', '<circle cx="11" cy="11" r="6" fill="none"/><path d="M20 20l-4.5-4.5" fill="none"/>')}${tabBtn('add', 'Add', '<path d="M12 5v14M5 12h14" fill="none"/>')}${tabBtn('friends', 'Friends', '<circle cx="9" cy="9" r="3.2" fill="none"/><circle cx="16.5" cy="10" r="2.6" fill="none"/><path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5M14.5 15.2c2.6-.4 4.6.9 5.5 3.8" fill="none"/>', dot)}</nav>
+  <nav class="tabs" aria-label="Views">${tabBtn('nearby', 'Nearby', '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9" fill="none"/>')}${tabBtn('map', 'Map', '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="none"/><path d="M9 4v14M15 6v14" fill="none"/>')}${tabBtn('day', 'A day', '<path d="M4 6h16M4 12h10M4 18h13" fill="none"/>')}${tabBtn('search', 'Search', '<circle cx="11" cy="11" r="6" fill="none"/><path d="M20 20l-4.5-4.5" fill="none"/>')}${tabBtn('add', 'Add', '<path d="M12 5v14M5 12h14" fill="none"/>')}${tabBtn('friends', 'Friends', '<circle cx="9" cy="9" r="3.2" fill="none"/><circle cx="16.5" cy="10" r="2.6" fill="none"/><path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5M14.5 15.2c2.6-.4 4.6.9 5.5 3.8" fill="none"/>', dot)}</nav>
   ${S.sel ? sheet() : ''}
   ${FOOTER}
   ${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
   wire();
+  if (v === 'map' && !S.loading) mountMap();
 }
 const tabBtn = (k, label, path, extra = '') => `<button class="${S.view === k ? 'on' : ''}" data-go="${k}" aria-label="${label}"><span style="position:relative;display:inline-block"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" fill="currentColor" aria-hidden="true">${path}</svg>${extra}</span><span>${label}</span></button>`;
 
@@ -265,6 +266,64 @@ function emptyState() {
   return `<main class="wrap"><div class="art">${ART.postcards}</div><div class="sc eyebrow">Nothing on the map yet</div><h1>Let's bring your <em>places in.</em></h1>
     <p class="lede">${pending ? `${pending} of your places are still being looked up in the background. You can close the app — they’ll be ready when you come back.` : 'The quickest start: type the name of a place you love.'}</p>
     <div style="margin-top:28px;max-width:640px;clear:both">${findBox('fp0')}</div></main>`;
+}
+
+
+/* --- the big map of everything saved --- */
+function viewMap() {
+  const located = S.saves.filter(hasLoc).length;
+  return `<main class="wrap" style="padding-bottom:24px">
+    <div class="sc eyebrow">Everything you’ve saved</div>
+    <h1 style="font-size:clamp(36px,5vw,52px)">Your <em>map</em></h1>
+    <div class="mapbar">
+      <div class="moods" role="group" aria-label="Filter by mood"><span class="lead">Show me</span>${MOODS.map(([k, l]) => `<button class="word ${S.mood === k ? 'on' : ''}" data-mood="${k}" aria-pressed="${S.mood === k}">${l}</button>`).join('')}</div>
+      <label style="font-size:15px">List <select id="maplist" style="font:inherit;background:transparent;border:0;border-bottom:1px solid var(--ink);min-height:40px;max-width:60vw"><option value="">All lists</option>${S.lists.map((l) => `<option value="${l.id}" ${S.mapList === l.id ? 'selected' : ''}>${esc(l.name)} (${(l.list_items || []).length})</option>`).join('')}</select></label>
+      <button class="link" data-act="map-near">Zoom to where I am</button>
+    </div>
+    <div id="map-slot" class="map-slot"></div>
+    <p class="muted" style="font-size:14px;margin-top:10px">${located.toLocaleString()} of your places are on the map${S.pending ? ` · ${S.pending.toLocaleString()} more still being looked up` : ''}. Tap a dot to open it; tap a number to zoom in.</p>
+  </main>`;
+}
+let LMAP = null, LLAYER = null, LMAPEL = null, LLOADING = null;
+function loadLeaflet() {
+  if (window.L?.markerClusterGroup) return Promise.resolve();
+  if (LLOADING) return LLOADING;
+  const css = (h) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = h; document.head.appendChild(l); };
+  const js = (src) => new Promise((ok, no) => { const t = document.createElement('script'); t.src = src; t.onload = ok; t.onerror = no; document.head.appendChild(t); });
+  css('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css');
+  css('https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.css');
+  LLOADING = js('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js').then(() => js('https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js'));
+  return LLOADING;
+}
+async function mountMap() {
+  const slot = $('#map-slot'); if (!slot) return;
+  try { await loadLeaflet(); } catch { slot.innerHTML = '<p class="err" style="padding:20px">The map couldn’t load. Check your connection and try again.</p>'; return; }
+  if (!LMAPEL) {
+    LMAPEL = document.createElement('div'); LMAPEL.className = 'leafmap';
+    slot.appendChild(LMAPEL);
+    LMAP = L.map(LMAPEL, { zoomControl: true, worldCopyJump: true }).setView([30, 0], 2);
+    // Free map tiles from CARTO (no key, no billing); attribution is required and shown.
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap contributors © CARTO' }).addTo(LMAP);
+    LMAP._fitted = false;
+  } else slot.appendChild(LMAPEL);
+  setTimeout(() => LMAP.invalidateSize(), 0);
+  drawMapDots();
+}
+function drawMapDots() {
+  if (!LMAP) return;
+  if (LLAYER) LMAP.removeLayer(LLAYER);
+  LLAYER = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 44,
+    iconCreateFunction: (c) => L.divIcon({ html: `<span>${c.getChildCount()}</span>`, className: 'clus', iconSize: [38, 38] }) });
+  const ok = (s) => (S.mood === 'all' || moodOf(s) === S.mood || (S.mood === 'noted' && (s.note || s.my_review))) && (!S.mapList || listsOf(s).some((l) => l.id === S.mapList));
+  const pts = [];
+  S.saves.filter(hasLoc).filter(ok).forEach((s) => {
+    const c = COL[moodOf(s)], been = s.status === 'been';
+    const m = L.marker([P(s).lat, P(s).lng], { title: nameOf(s), icon: L.divIcon({ className: 'pin', html: `<i style="background:${been ? '#F7EFE6' : c};border-color:${c}"></i>`, iconSize: [18, 18] }) });
+    m.on('click', () => openPlace(s.id));
+    LLAYER.addLayer(m); pts.push([P(s).lat, P(s).lng]);
+  });
+  LMAP.addLayer(LLAYER);
+  if (pts.length && (!LMAP._fitted || S.mapRefit)) { LMAP.fitBounds(pts, { padding: [30, 30], maxZoom: 14 }); LMAP._fitted = true; S.mapRefit = false; }
 }
 
 /* --- place sheet --- */
@@ -465,6 +524,7 @@ function wire() {
   aq?.addEventListener('input', () => { S.busy.anchorq = aq.value; const pos = aq.selectionStart; render(); const n = $('#anchorq'); n?.focus(); try { n.setSelectionRange(pos, pos); } catch {} });
   $('#dayform')?.addEventListener('submit', (e) => { e.preventDefault(); writeDay($('#ask').value); });
   $('#ask')?.addEventListener('input', (e) => { S.busy.ask = e.target.value; });
+  $('#maplist')?.addEventListener('change', (e) => { S.mapList = e.target.value || null; S.mapRefit = true; render(); });
   $('#newlist')?.addEventListener('submit', (e) => { e.preventDefault(); newList($('#nl').value); });
   $('#renamelist')?.addEventListener('submit', (e) => { e.preventDefault(); renameList(S.browse, $('#rn').value); });
   $('#follow')?.addEventListener('submit', (e) => { e.preventDefault(); follow($('#fe').value); });
@@ -499,6 +559,7 @@ async function act(a) {
   else if (a === 'save-note') { const n = $('#note'); if (n) updateSave(S.sel, { note: n.value.trim() || null }, true); }
   else if (a === 'change-anchor') { S.anchor = null; S.busy.anchorq = ''; S.view = 'nearby'; S.sel = null; render(); window.scrollTo(0, 0); }
   else if (a === 'near-me') nearMe();
+  else if (a === 'map-near') { navigator.geolocation?.getCurrentPosition((p) => LMAP?.setView([p.coords.latitude, p.coords.longitude], 14), () => toast('Location is off for this site.')); }
   else if (a === 'day-from-here') { S.view = 'day'; loadPlans(); render(); window.scrollTo(0, 0); }
   else if (a === 'day-from-list') { const l = S.lists.find((x) => x.id === S.browse); S.busy.ask = `A good day using places from my “${l?.name}” list.`; S.view = 'day'; loadPlans(); render(); window.scrollTo(0, 0); }
   else if (a === 'shot-clear') { S.shot = null; render(); }

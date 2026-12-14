@@ -176,3 +176,14 @@ ol.steps li { margin-bottom: 6px; }
 .switch::before { content: ''; position: absolute; inset: -8px; } /* bigger tap area */
 .findbox .btn { min-height: 48px; }
 .row .sub { display: block; }
+
+/* ---- map ---- */
+.mapbar { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: baseline; margin: 14px 0 12px; }
+.map-slot { position: relative; }
+.leafmap { height: min(70vh, 720px); min-height: 380px; border: 1px solid var(--line); background: #EAE4DA; }
+.leafmap .leaflet-tile-pane { filter: sepia(.28) saturate(.85) brightness(1.02); }
+.pin i { display: block; width: 14px; height: 14px; margin: 2px; border-radius: 50%; border: 2.5px solid; box-sizing: border-box; box-shadow: 0 1px 2px rgba(42,37,31,.3); }
+.clus { background: rgba(164,83,63,.18); border-radius: 50%; display: flex !important; align-items: center; justify-content: center; }
+.clus span { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: #A4533F; color: #fff; font: 600 13px var(--sans); }
+.leaflet-container { font-family: var(--sans); }
+@media (max-width: 899px) { .tabs { grid-template-columns: repeat(6, 1fr); } .tabs button span:last-child { font-size: 11px; } }
