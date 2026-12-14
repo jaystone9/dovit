@@ -1,6 +1,6 @@
 // wander.earth — your saved places, made personal.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
-import { ART, WOBBLE, FOOTER } from './art.js?v=12';
+import { ART, WOBBLE, FOOTER } from './art.js?v=13';
 
 const SUPABASE_URL = 'https://mlmupewmjcfrjckkurwu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Ed860HAepDUk5YUSam0M0Q_c3Tm1_2X';
@@ -83,7 +83,7 @@ async function loadSaves() {
 function render() {
   if (!S.user) return renderSignIn();
   const v = S.view;
-  const nav = [['nearby', 'Wander nearby'], ['map', 'Map'], ['day', 'Write me a day'], ['search', 'Search & lists'], ['add', 'Add places'], ['friends', 'Friends']];
+  const nav = [['nearby', 'Wander nearby'], ['map', 'Map'], ['day', 'Plan & shortlist'], ['search', 'Search & lists'], ['add', 'Add places'], ['friends', 'Friends']];
   const body = S.loading ? `<div class="wrap"><p class="ital" style="font-size:24px">Gathering your places…</p></div>`
     : v === 'nearby' ? viewNearby() : v === 'map' ? viewMap() : v === 'day' ? viewDay() : v === 'search' ? viewSearch() : v === 'add' ? viewAdd() : viewFriends();
   const dot = S.requests ? '<i class="badge" aria-label="new friend request"></i>' : '';
@@ -97,7 +97,7 @@ function render() {
   ${S.viewAs ? `<div class="banner"><span>You're viewing <strong>${esc(S.viewAsName)}</strong>'s account as beta admin. Anything you change is changed for them.</span><button class="link" data-act="back-to-me">Back to my atlas</button></div>` : ''}
   <div class="rule-art">${WOBBLE}</div>
   ${body}
-  <nav class="tabs" aria-label="Views">${tabBtn('nearby', 'Nearby', '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9" fill="none"/>')}${tabBtn('map', 'Map', '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="none"/><path d="M9 4v14M15 6v14" fill="none"/>')}${tabBtn('day', 'A day', '<path d="M4 6h16M4 12h10M4 18h13" fill="none"/>')}${tabBtn('search', 'Search', '<circle cx="11" cy="11" r="6" fill="none"/><path d="M20 20l-4.5-4.5" fill="none"/>')}${tabBtn('add', 'Add', '<path d="M12 5v14M5 12h14" fill="none"/>')}${tabBtn('friends', 'Friends', '<circle cx="9" cy="9" r="3.2" fill="none"/><circle cx="16.5" cy="10" r="2.6" fill="none"/><path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5M14.5 15.2c2.6-.4 4.6.9 5.5 3.8" fill="none"/>', dot)}</nav>
+  <nav class="tabs" aria-label="Views">${tabBtn('nearby', 'Nearby', '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9" fill="none"/>')}${tabBtn('map', 'Map', '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="none"/><path d="M9 4v14M15 6v14" fill="none"/>')}${tabBtn('day', 'Plan', '<path d="M4 6h16M4 12h10M4 18h13" fill="none"/>')}${tabBtn('search', 'Search', '<circle cx="11" cy="11" r="6" fill="none"/><path d="M20 20l-4.5-4.5" fill="none"/>')}${tabBtn('add', 'Add', '<path d="M12 5v14M5 12h14" fill="none"/>')}${tabBtn('friends', 'Friends', '<circle cx="9" cy="9" r="3.2" fill="none"/><circle cx="16.5" cy="10" r="2.6" fill="none"/><path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5M14.5 15.2c2.6-.4 4.6.9 5.5 3.8" fill="none"/>', dot)}</nav>
   ${S.sel ? sheet() : ''}
   ${FOOTER}
   ${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
@@ -278,7 +278,7 @@ function viewMap() {
     <div class="mapbar">
       <div class="moods" role="group" aria-label="Filter by mood"><span class="lead">Show me</span>${MOODS.map(([k, l]) => `<button class="word ${S.mood === k ? 'on' : ''}" data-mood="${k}" aria-pressed="${S.mood === k}">${l}</button>`).join('')}</div>
       <label style="font-size:15px">List <select id="maplist" style="font:inherit;background:transparent;border:0;border-bottom:1px solid var(--ink);min-height:40px;max-width:60vw"><option value="">All lists</option>${S.lists.map((l) => `<option value="${l.id}" ${S.mapList === l.id ? 'selected' : ''}>${esc(l.name)} (${(l.list_items || []).length})</option>`).join('')}</select></label>
-      <button class="link" data-act="map-near">Zoom to where I am</button>
+      <button class="link" data-act="map-near">Zoom to where I am</button>${S.mapOnly ? `<span>Showing your shortlist · <button class="link" data-act="map-all">show everything</button></span>` : ''}
     </div>
     <div id="map-slot" class="map-slot"></div>
     <p class="muted" style="font-size:14px;margin-top:10px">${located.toLocaleString()} of your places are on the map${S.pending ? ` · ${S.pending.toLocaleString()} more still being looked up` : ''}. Tap a dot to open it; tap a number to zoom in.</p>
@@ -314,7 +314,7 @@ function drawMapDots() {
   if (LLAYER) LMAP.removeLayer(LLAYER);
   LLAYER = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 44,
     iconCreateFunction: (c) => L.divIcon({ html: `<span>${c.getChildCount()}</span>`, className: 'clus', iconSize: [38, 38] }) });
-  const ok = (s) => (S.mood === 'all' || moodOf(s) === S.mood || (S.mood === 'noted' && (s.note || s.my_review))) && (!S.mapList || listsOf(s).some((l) => l.id === S.mapList));
+  const ok = (s) => (S.mood === 'all' || moodOf(s) === S.mood || (S.mood === 'noted' && (s.note || s.my_review))) && (!S.mapList || listsOf(s).some((l) => l.id === S.mapList)) && (!S.mapOnly || S.mapOnly.has(s.id));
   const pts = [];
   S.saves.filter(hasLoc).filter(ok).forEach((s) => {
     const c = COL[moodOf(s)], been = s.status === 'been';
@@ -365,13 +365,50 @@ function sheet() {
 
 /* --- write a day --- */
 const DAY_EXAMPLES = ['A slow morning: one great coffee, a walk somewhere green, lunch I’ve been meaning to try.', 'Art and culture all day, with a long lunch in the middle.', 'An easy evening: sunset somewhere pretty, then dinner and a drink nearby.'];
+function planTabs() {
+  const m = S.planMode || 'day';
+  return `<div class="modes" role="tablist" aria-label="What to make"><button role="tab" class="mode ${m === 'day' ? 'on' : ''}" aria-selected="${m === 'day'}" data-mode="day">Plan a day</button><button role="tab" class="mode ${m === 'short' ? 'on' : ''}" aria-selected="${m === 'short'}" data-mode="short">Make a shortlist</button></div>`;
+}
+const SHORT_EXAMPLES = ['Top 5 villages I’ve saved in Japan that feel quiet and old, ideally near hot springs.', 'The best 3 places to stay from my Europe lists for a slow week by the sea.', 'Which of my saved LA restaurants are worth a special trip, and which can I skip?'];
+function viewShortlist() {
+  const r = S.short;
+  return `<main class="wrap" style="max-width:980px">
+    <div class="art">${ART.citrus}</div><div class="sc eyebrow">From everything you've saved</div>
+    <h1>${r?.title ? esc(r.title) : 'Make me <em>a shortlist</em>'}</h1>
+    <p class="lede">Ask for the best few of your saved places for anything — a region, a kind of place, a feeling. You get a ranked shortlist with reasons, to look into and decide yourself.</p>
+    <div style="clear:both;margin-top:22px">${planTabs()}</div>
+    <form id="shortform" style="margin-top:22px">
+      <label class="ask" for="sq">What are you looking for?</label>
+      <textarea class="field" id="sq" rows="3" style="margin-top:10px" placeholder="Describe it in your own words…">${esc(S.busy.sq || '')}</textarea>
+      <div style="margin-top:10px"><div class="sc muted">Or start from one of these</div>${SHORT_EXAMPLES.map((x, i) => `<button type="button" class="example" data-sexample="${i}">${esc(x)}</button>`).join('')}</div>
+      <div class="chipline" style="margin-top:16px;align-items:baseline;gap:8px 22px">
+        <label style="font-size:15px">Look in <select id="slist" style="font:inherit;background:transparent;border:0;border-bottom:1px solid var(--ink);min-height:40px;max-width:60vw"><option value="">all my places</option>${S.lists.map((l) => `<option value="${l.id}" ${S.busy.slist === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>
+        <label style="font-size:15px">How many <select id="scount" style="font:inherit;background:transparent;border:0;border-bottom:1px solid var(--ink);min-height:40px">${[3, 5, 8, 10].map((n) => `<option ${+(S.busy.scount || 5) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      </div>
+      <button class="btn" style="margin-top:18px" ${S.shortBusy ? 'disabled' : ''}>${S.shortBusy ? 'Reading your places…' : 'Make my shortlist'}</button>
+      <p class="hint">${S.shortBusy ? 'This takes about 30 seconds.' : 'Takes about 30 seconds. Only picks from places you saved.'}</p>
+    </form>
+    ${r?.error ? `<p class="err">${esc(r.error)}</p>` : ''}
+    ${r?.picks ? `<p class="muted" style="font-size:14px;margin-top:28px">Looked through ${(r.considered ?? r.looked_at ?? 0).toLocaleString()} of your places${r.considered > r.looked_at ? ` (the ${r.looked_at} with the most to go on)` : ''}.${r.note ? ' ' + esc(r.note) : ''}</p>
+      <ol class="shortlist">${r.picks.map((p, i) => { const s = S.saves.find((x) => x.id === p.id); return `<li><div class="rank">${i + 1}</div>${s ? thumb(s, 84) : ''}<div style="flex:1;min-width:0">
+        <button class="n" data-open="${p.id}">${esc(p.name)}</button><div class="muted" style="font-size:14px">${esc(p.where || '')}</div>
+        <ul class="why">${(p.why || []).map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
+        ${p.to_check ? `<p class="check"><em class="serif">Worth checking —</em> ${esc(p.to_check)}</p>` : ''}
+        <div class="chipline">${s && hasLoc(s) ? `<a href="${dirUrl(s)}" target="_blank" rel="noopener" style="font-size:14px">Directions</a>` : ''}${s && P(s).maps_url ? `<a href="${esc(P(s).maps_url)}" target="_blank" rel="noopener" style="font-size:14px">Google Maps</a>` : ''}</div>
+      </div></li>`; }).join('')}</ol>
+      ${r.picks.length ? `<div class="actions"><button class="btn" data-act="short-save">Save these as a list</button><button class="btn ghost" data-act="short-map">See them on the map</button></div>` : ''}` : ''}
+    ${S.plans.filter((p) => p.body?.kind === 'shortlist').length ? `<div style="margin-top:48px"><div class="sc muted">Shortlists you've made</div>${S.plans.filter((p) => p.body?.kind === 'shortlist').map((p) => `<button class="row" data-plan="${p.id}"><span class="grow serif" style="font-size:20px">${esc(p.title || p.prompt)}</span><span class="muted" style="font-size:13px">${new Date(p.created_at).toLocaleDateString()}</span></button>`).join('')}</div>` : ''}
+  </main>`;
+}
 function viewDay() {
+  if (S.planMode === 'short') return viewShortlist();
   const a = anchorObj();
   const plan = S.plan;
   return `<main class="wrap" style="max-width:980px">
     <div class="art">${ART.arc}</div><div class="sc eyebrow">Written from your saved places</div>
     <h1>${plan?.title ? esc(plan.title) : 'Plan me <em>a day</em>'}</h1>
-    <form id="dayform" style="margin-top:26px;clear:both">
+    <div style="clear:both;margin-top:22px">${planTabs()}</div>
+    <form id="dayform" style="margin-top:22px;clear:both">
       <label class="ask" for="ask">What kind of day do you want?</label>
       <textarea class="field" id="ask" rows="3" style="margin-top:10px" placeholder="Describe it in your own words…">${esc(S.busy.ask || '')}</textarea>
       <div style="margin-top:10px"><div class="sc muted">Or start from one of these</div>${DAY_EXAMPLES.map((x, i) => `<button type="button" class="example" data-example="${i}">${esc(x)}</button>`).join('')}</div>
@@ -382,7 +419,7 @@ function viewDay() {
     ${plan?.error ? `<p class="err">${esc(plan.error)}</p>` : ''}
     ${plan?.stops ? `<ol class="plan" style="margin-top:34px">${plan.stops.map((st) => { const s = st.id && S.saves.find((x) => x.id === st.id); return `<li><div class="t">${esc(st.time)}</div><div class="b"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${s ? thumb(s, 52) : ''}${st.id ? `<button class="n" style="background:none;border:0;padding:0;text-align:left" data-open="${st.id}">${esc(st.name)}</button>` : `<span class="n">${esc(st.name)}</span>`}<span class="muted" style="font-size:14px">${esc(st.walk || '')}${st.new ? ' · new idea' : ''}</span></div><p style="margin:6px 0 0;color:var(--ink-2)">${esc(st.why)}</p>${s && hasLoc(s) ? `<a href="${dirUrl(s)}" target="_blank" rel="noopener" style="font-size:14px">Directions</a>` : ''}</div></li>`; }).join('')}</ol>
       ${plan.left_out?.length ? `<div style="border-top:1px solid var(--ink);padding-top:22px;margin-top:8px"><div class="ital" style="font-size:24px">Left out, on purpose</div>${plan.left_out.map((l) => `<p style="margin:8px 0 0;color:var(--ink-2)"><strong>${esc(l.name)}</strong> — ${esc(l.why)}</p>`).join('')}</div>` : ''}` : ''}
-    ${S.plans.length ? `<div style="margin-top:48px"><div class="sc muted">Days you've planned</div>${S.plans.map((p) => `<button class="row" data-plan="${p.id}"><span class="grow serif" style="font-size:20px">${esc(p.title || p.prompt)}</span><span class="muted" style="font-size:13px">${new Date(p.created_at).toLocaleDateString()}</span></button>`).join('')}</div>` : ''}
+    ${S.plans.filter((p) => p.body?.kind !== 'shortlist').length ? `<div style="margin-top:48px"><div class="sc muted">Days you've planned</div>${S.plans.filter((p) => p.body?.kind !== 'shortlist').map((p) => `<button class="row" data-plan="${p.id}"><span class="grow serif" style="font-size:20px">${esc(p.title || p.prompt)}</span><span class="muted" style="font-size:13px">${new Date(p.created_at).toLocaleDateString()}</span></button>`).join('')}</div>` : ''}
   </main>`;
 }
 
@@ -511,7 +548,13 @@ function wire() {
   app.querySelectorAll('[data-accept]').forEach((b) => b.addEventListener('click', () => answerFollow(b.dataset.accept, true)));
   app.querySelectorAll('[data-decline]').forEach((b) => b.addEventListener('click', () => answerFollow(b.dataset.decline, false)));
   app.querySelectorAll('[data-unfollow]').forEach((b) => b.addEventListener('click', () => unfollow(b.dataset.unfollow)));
-  app.querySelectorAll('[data-plan]').forEach((b) => b.addEventListener('click', () => { const p = S.plans.find((x) => x.id === b.dataset.plan); S.plan = p.body; render(); window.scrollTo(0, 0); }));
+  app.querySelectorAll('[data-plan]').forEach((b) => b.addEventListener('click', () => { const p = S.plans.find((x) => x.id === b.dataset.plan); if (p.body?.kind === 'shortlist') S.short = { ...p.body, title: p.title }; else S.plan = p.body; render(); window.scrollTo(0, 0); }));
+  app.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { S.planMode = b.dataset.mode; render(); }));
+  app.querySelectorAll('[data-sexample]').forEach((b) => b.addEventListener('click', () => { S.busy.sq = SHORT_EXAMPLES[+b.dataset.sexample]; render(); $('#sq')?.focus(); }));
+  $('#shortform')?.addEventListener('submit', (e) => { e.preventDefault(); makeShortlist(); });
+  $('#sq')?.addEventListener('input', (e) => { S.busy.sq = e.target.value; });
+  $('#slist')?.addEventListener('change', (e) => { S.busy.slist = e.target.value; });
+  $('#scount')?.addEventListener('change', (e) => { S.busy.scount = e.target.value; });
   app.querySelectorAll('[data-example]').forEach((b) => b.addEventListener('click', () => { S.busy.ask = DAY_EXAMPLES[+b.dataset.example]; render(); $('#ask')?.focus(); }));
   app.querySelectorAll('[data-pickfound]').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); Object.assign(S.find, { picked: +b.dataset.pickfound, note: '', status: 'want', list: '' }); render(); $('#fnote')?.focus(); }));
   app.querySelectorAll('[data-fstatus]').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); keepFindDraft(); S.find.status = b.dataset.fstatus; render(); }));
@@ -559,6 +602,9 @@ async function act(a) {
   else if (a === 'save-note') { const n = $('#note'); if (n) updateSave(S.sel, { note: n.value.trim() || null }, true); }
   else if (a === 'change-anchor') { S.anchor = null; S.busy.anchorq = ''; S.view = 'nearby'; S.sel = null; render(); window.scrollTo(0, 0); }
   else if (a === 'near-me') nearMe();
+  else if (a === 'short-save') saveShortAsList();
+  else if (a === 'map-all') { S.mapOnly = null; S.mapRefit = true; render(); }
+  else if (a === 'short-map') { S.mapOnly = new Set(S.short.picks.map((p) => p.id)); S.mapRefit = true; S.view = 'map'; render(); window.scrollTo(0, 0); }
   else if (a === 'map-near') { navigator.geolocation?.getCurrentPosition((p) => LMAP?.setView([p.coords.latitude, p.coords.longitude], 14), () => toast('Location is off for this site.')); }
   else if (a === 'day-from-here') { S.view = 'day'; loadPlans(); render(); window.scrollTo(0, 0); }
   else if (a === 'day-from-list') { const l = S.lists.find((x) => x.id === S.browse); S.busy.ask = `A good day using places from my “${l?.name}” list.`; S.view = 'day'; loadPlans(); render(); window.scrollTo(0, 0); }
@@ -888,6 +934,26 @@ async function pollPending() {
 async function loadRequests() {
   const { data } = await sb.rpc('my_follows');
   S.requests = (data || []).filter((f) => f.i_am === 'followee' && f.status === 'pending').length;
+}
+
+async function makeShortlist() {
+  const prompt = ($('#sq')?.value || '').trim(); if (prompt.length < 4) return toast('Tell me what you’re looking for first.');
+  S.busy.sq = prompt; S.busy.slist = $('#slist')?.value || ''; S.busy.scount = $('#scount')?.value || 5;
+  S.shortBusy = true; S.short = null; render();
+  const { data, error } = await sb.functions.invoke('shortlist', { body: { prompt, list_id: S.busy.slist || null, count: +S.busy.scount, as_user: S.viewAs } });
+  S.shortBusy = false; S.short = error ? { error: await fnError(error) } : data;
+  loadPlans(); render();
+}
+async function saveShortAsList() {
+  const r = S.short; if (!r?.picks?.length) return;
+  let name = (r.title || 'My shortlist').slice(0, 60), n = 2;
+  while (S.lists.some((l) => l.name === name)) name = `${(r.title || 'My shortlist').slice(0, 55)} (${n++})`;
+  const { data: list, error } = await sb.from('lists').insert({ owner: owner(), name, source: 'manual' }).select('id, name, visibility, source, list_items(save_id)').single();
+  if (error) return toast(error.message);
+  const { error: e2 } = await sb.from('list_items').insert(r.picks.map((p) => ({ list_id: list.id, save_id: p.id })));
+  if (e2) return toast(e2.message);
+  list.list_items = r.picks.map((p) => ({ save_id: p.id })); S.lists.push(list); S.lists.sort((a, b) => a.name.localeCompare(b.name));
+  toast(`Saved as the list “${name}”.`); render();
 }
 
 boot();

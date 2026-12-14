@@ -187,3 +187,17 @@ ol.steps li { margin-bottom: 6px; }
 .clus span { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: #A4533F; color: #fff; font: 600 13px var(--sans); }
 .leaflet-container { font-family: var(--sans); }
 @media (max-width: 899px) { .tabs { grid-template-columns: repeat(6, 1fr); } .tabs button span:last-child { font-size: 11px; } }
+
+/* ---- plan / shortlist ---- */
+.modes { display: flex; gap: 6px 26px; flex-wrap: wrap; align-items: baseline; border-bottom: 1px solid var(--line); }
+.mode { background: none; border: 0; min-height: 44px; padding: 6px 0; font-size: 17px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.mode.on { color: var(--ink); font-family: var(--serif); font-style: italic; font-size: 22px; border-bottom-color: var(--clay); }
+ol.shortlist { list-style: none; margin: 10px 0 0; padding: 0; }
+ol.shortlist > li { display: flex; gap: 16px; align-items: flex-start; padding: 22px 0; border-top: 1px solid var(--line); }
+ol.shortlist .rank { flex: none; width: 34px; font-family: var(--serif); font-size: 34px; line-height: 1; color: var(--clay); }
+ol.shortlist .n { background: none; border: 0; padding: 0; text-align: left; font-family: var(--serif); font-size: 28px; line-height: 1.1; }
+ul.why { margin: 8px 0 0; padding-left: 18px; color: var(--ink-2); }
+ul.why li { margin-bottom: 4px; }
+.check { margin: 8px 0 6px; font-size: 15px; color: var(--ink-2); }
+.check .serif { font-size: 18px; }
+@media (max-width: 560px) { ol.shortlist .thumb { width: 60px !important; height: 60px !important; } }
