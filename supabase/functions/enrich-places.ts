@@ -4,11 +4,11 @@
 // and Timeline visits (a Google place id, no title).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { summarize } from "./summarize.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
-const F = ["id", "displayName", "formattedAddress", "location", "primaryType", "types", "rating",
-  "userRatingCount", "regularOpeningHours.weekdayDescriptions", "photos", "reviews", "editorialSummary", "googleMapsUri"];
+// Only "Pro" fields here (cheap, 5,000 free a month). Reviews, hours and ratings are fetched
+// later, one place at a time, when someone actually opens it (see place-details).
+const F = ["id", "displayName", "formattedAddress", "location", "primaryType", "types", "photos", "googleMapsUri"];
 
 function cidFromUrl(url: string | null): string | null {
   const m = url?.match(/0x[0-9a-f]+:0x([0-9a-f]+)/i);
@@ -30,20 +30,32 @@ Deno.serve(async (req) => {
   const key = Deno.env.get("GOOGLE_MAPS_API_KEY");
   if (!key) return Response.json({ error: "GOOGLE_MAPS_API_KEY is not set yet" }, { status: 503, headers: cors });
   const url = Deno.env.get("SUPABASE_URL")!;
-  const asUser = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: req.headers.get("Authorization")! } } });
-  const { data: { user } } = await asUser.auth.getUser();
-  if (!user) return Response.json({ error: "not signed in" }, { status: 401, headers: cors });
   const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-
   const body = await req.json().catch(() => ({}));
-  let owner = user.id;
-  if (body.as_user && body.as_user !== user.id) {
-    const { data: ok } = await admin.from("admin_emails").select("email").eq("email", user.email ?? "").maybeSingle();
+  const { data: pz } = await admin.from("app_settings").select("value").eq("key", "lookups_paused").maybeSingle();
+  if (pz?.value === true) return Response.json({ paused: true, matched: 0, unsure: 0, failed: 0, remaining: 0 }, { headers: cors });
+
+  // Background mode: the scheduled job works through everyone's pending places.
+  let owner: string | null = null;
+  const cronSecret = req.headers.get("x-cron-secret");
+  if (cronSecret) {
+    const { data: ok } = await admin.rpc("check_cron_secret", { s: cronSecret });
     if (!ok) return Response.json({ error: "not allowed" }, { status: 403, headers: cors });
-    owner = body.as_user;
+  } else {
+    const asUser = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: req.headers.get("Authorization")! } } });
+    const { data: { user } } = await asUser.auth.getUser();
+    if (!user) return Response.json({ error: "not signed in" }, { status: 401, headers: cors });
+    owner = user.id;
+    if (body.as_user && body.as_user !== user.id) {
+      const { data: ok } = await admin.from("admin_emails").select("email").eq("email", user.email ?? "").maybeSingle();
+      if (!ok) return Response.json({ error: "not allowed" }, { status: 403, headers: cors });
+      owner = body.as_user;
+    }
   }
-  const { data: pending } = await admin.from("saves").select("id, raw_title, raw_url, timeline_place_id")
-    .eq("owner", owner).eq("lookup_status", "pending").limit(Math.min(body.limit ?? 15, 30));
+  let q = admin.from("saves").select("id, raw_title, raw_url, timeline_place_id").eq("lookup_status", "pending")
+    .order("created_at").limit(Math.min(body.limit ?? 15, cronSecret ? 25 : 30));
+  if (owner) q = q.eq("owner", owner);
+  const { data: pending } = await q;
 
   const out = { matched: 0, unsure: 0, failed: 0, remaining: 0 };
   for (const s of pending ?? []) {
@@ -55,6 +67,9 @@ Deno.serve(async (req) => {
       await admin.from("saves").update({ place_id: cached.data.id, lookup_status: "matched" }).eq("id", s.id);
       out.matched++; continue;
     }
+    // Monthly safety cap: stop for the month rather than run past the free credits.
+    const { data: allowed } = await admin.rpc("take_quota", { p_sku: "google_search" });
+    if (!allowed) { (out as any).capped = true; break; }
     try {
       let p: any = null, exact = false;
       if (s.timeline_place_id) {
@@ -77,14 +92,10 @@ Deno.serve(async (req) => {
         const row: any = {
           google_place_id: p.id, cid: cid ?? cidFromUrl(p.googleMapsUri), name: p.displayName?.text ?? s.raw_title,
           address: p.formattedAddress, lat: p.location?.latitude, lng: p.location?.longitude,
-          primary_type: p.primaryType, types: p.types, mood: moodFor(p.types), rating: p.rating, rating_count: p.userRatingCount,
-          hours: p.regularOpeningHours?.weekdayDescriptions ?? null,
+          primary_type: p.primaryType, types: p.types, mood: moodFor(p.types),
           photos: (p.photos ?? []).slice(0, 6).map((ph: any) => ({ name: ph.name, w: ph.widthPx, h: ph.heightPx, credit: ph.authorAttributions?.[0]?.displayName })),
-          reviews: (p.reviews ?? []).map((rv: any) => ({ rating: rv.rating, text: rv.text?.text, when: rv.relativePublishTimeDescription, author: rv.authorAttribution?.displayName })),
-          editorial_summary: p.editorialSummary?.text ?? null, maps_url: p.googleMapsUri, enriched_at: new Date().toISOString(),
+          maps_url: p.googleMapsUri,
         };
-        const sum = await summarize({ name: row.name, types: row.types, editorial: row.editorial_summary, reviews: row.reviews });
-        if (sum) Object.assign(row, sum);
         const ins = await admin.from("places").upsert(row, { onConflict: "google_place_id" }).select("id").single();
         placeId = ins.data!.id;
       }
@@ -94,7 +105,9 @@ Deno.serve(async (req) => {
       await admin.from("saves").update({ lookup_status: "failed" }).eq("id", s.id); out.failed++;
     }
   }
-  const { count } = await admin.from("saves").select("id", { count: "exact", head: true }).eq("owner", owner).eq("lookup_status", "pending");
+  let cq = admin.from("saves").select("id", { count: "exact", head: true }).eq("lookup_status", "pending");
+  if (owner) cq = cq.eq("owner", owner);
+  const { count } = await cq;
   out.remaining = count ?? 0;
   return Response.json(out, { headers: cors });
 });

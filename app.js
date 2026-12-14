@@ -755,6 +755,7 @@ async function loadDetails(s) {
   const { data, error } = await sb.functions.invoke('place-details', { body: { place_id: s.place_id } });
   openPlace.loading.delete(s.place_id);
   if (error || !data) { if (s.places) s.places.enriched_at = 'failed'; return render(); }
+  if (data.capped) data.enriched_at = 'capped'; // monthly cap reached: just show what we have
   S.saves.filter((x) => x.place_id === s.place_id).forEach((x) => Object.assign(x.places, data));
   if (S.sel === s.id) render();
 }
