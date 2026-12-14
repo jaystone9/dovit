@@ -1,5 +1,6 @@
 // wander.earth — your saved places, made personal.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
+import { ART, WOBBLE, FOOTER } from './art.js?v=7';
 
 const SUPABASE_URL = 'https://mlmupewmjcfrjckkurwu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Ed860HAepDUk5YUSam0M0Q_c3Tm1_2X';
@@ -89,10 +90,11 @@ function render() {
   </header>
   ${S.adminMenu ? accountMenu() : ''}
   ${S.viewAs ? `<div class="banner"><span>You're viewing <strong>${esc(S.viewAsName)}</strong>'s account as beta admin. Anything you change is changed for them.</span><button class="link" data-act="back-to-me">Back to my atlas</button></div>` : ''}
-  <div class="rule"></div>
+  <div class="rule-art">${WOBBLE}</div>
   ${body}
   <nav class="tabs" aria-label="Views">${tabBtn('nearby', 'Nearby', '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9" fill="none"/>')}${tabBtn('day', 'A day', '<path d="M4 6h16M4 12h10M4 18h13" fill="none"/>')}${tabBtn('search', 'Search', '<circle cx="11" cy="11" r="6" fill="none"/><path d="M20 20l-4.5-4.5" fill="none"/>')}${tabBtn('add', 'Add', '<path d="M12 5v14M5 12h14" fill="none"/>')}${tabBtn('friends', 'Friends', '<circle cx="9" cy="9" r="3.2" fill="none"/><circle cx="16.5" cy="10" r="2.6" fill="none"/><path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5M14.5 15.2c2.6-.4 4.6.9 5.5 3.8" fill="none"/>')}</nav>
   ${S.sel ? sheet() : ''}
+  ${FOOTER}
   ${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
   wire();
 }
@@ -118,7 +120,7 @@ function accountMenu() {
 function renderSignIn() {
   const mode = S.busy.mode || 'in'; // in | new | link
   const sent = S.busy.sent;
-  app.innerHTML = `<div class="wrap center"><div class="signin">
+  app.innerHTML = `<div class="wrap center signin-wrap"><div class="signin-art">${ART.sunrise}<div class="sticker" aria-hidden="true"><svg viewBox="0 0 120 120"><defs><path id="cir" d="M60 60m-44 0a44 44 0 1 1 88 0a44 44 0 1 1-88 0"/></defs><circle cx="60" cy="60" r="58" fill="#F7EFE6" stroke="#2A251F" stroke-width="1.4"/><text font-family="Hanken Grotesk" font-size="10.5" letter-spacing="2.6" fill="#2A251F"><textPath href="#cir">SLOW DAYS · SAVED PLACES · GOOD NOTES ·</textPath></text><circle cx="60" cy="60" r="9" fill="#E3A98F"/></svg></div></div><div class="signin">
     <div class="mark" style="font-size:56px">wander<span style="color:var(--clay)">.earth</span></div>
     <h1 style="margin-top:22px">Your saved places, <em>made personal.</em></h1>
     <p class="lede">Everything you've saved in Google Maps, your notes, and what people say about each place, turned into days worth having.</p>
@@ -137,7 +139,7 @@ function renderSignIn() {
       </div>
       <p class="hint">wander.earth is in private beta.</p>
     </form>`}
-  </div></div>`;
+  </div></div>${FOOTER}`;
   app.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { S.busy.email = $('#em')?.value || S.busy.email; S.busy.mode = b.dataset.mode; S.busy.err = ''; S.busy.sent = null; renderSignIn(); }));
   $('#signin')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -171,7 +173,7 @@ function viewNearby() {
   const vis = near.filter(({ s }) => ok(s));
   const ring = (label, f) => { const items = vis.filter(f); return `<div style="margin-top:18px"><div class="ital muted" style="font-size:18px">${label}</div>${items.length ? items.map(({ s, mins }) => `<button class="row" data-open="${s.id}">${mark(s, 10)}<span class="grow">${esc(nameOf(s))}</span><span class="muted" style="font-size:14px">${mins} min</span></button>`).join('') : '<div class="muted" style="padding:8px 0;font-size:15px">Nothing here for that mood.</div>'}</div>`; };
   return `<main class="wrap"><div class="split"><section class="main">
-    <div class="sc eyebrow">${esc(cityOf(a))}You came for one thing</div>
+    <div class="art">${ART.oak}</div><div class="sc eyebrow">${esc(cityOf(a))}You came for one thing</div>
     <h1>${esc(nameOf(a))}</h1>
     <p class="lede">Everything you've saved within an easy walk of it, in rings of ten minutes.</p>
     <div style="margin:16px 0 6px;max-width:520px;position:relative"><label class="sc muted" for="anchorq">Going somewhere else?</label>
@@ -202,7 +204,7 @@ const cityOf = (s) => { const parts = (P(s).address || '').split(',').map((x) =>
 
 function emptyState() {
   const pending = S.saves.filter((s) => s.lookup_status === 'pending').length;
-  return `<main class="wrap"><div class="sc eyebrow">Nothing on the map yet</div><h1>Let's bring your <em>places in.</em></h1>
+  return `<main class="wrap"><div class="art">${ART.postcards}</div><div class="sc eyebrow">Nothing on the map yet</div><h1>Let's bring your <em>places in.</em></h1>
     <p class="lede">${pending ? `${pending} places are waiting to be looked up.` : 'Start with your Google lists, a screenshot, or your Timeline.'}</p>
     <button class="cta" style="margin-top:20px" data-go="add">Add places</button>${pending ? ` <button class="cta" style="margin-left:18px" data-act="enrich">Look them up now</button>` : ''}</main>`;
 }
@@ -241,7 +243,7 @@ function viewDay() {
   const a = S.saves.find((s) => s.id === S.anchor);
   const plan = S.plan;
   return `<main class="wrap" style="max-width:980px">
-    <div class="sc eyebrow">Written from your saved places</div>
+    <div class="art">${ART.arc}</div><div class="sc eyebrow">Written from your saved places</div>
     <h1>${plan ? esc(plan.title) : 'Write me <em>a day</em>'}</h1>
     <form id="dayform" style="margin-top:26px">
       <label class="ask" for="ask">What kind of day?</label>
@@ -274,6 +276,7 @@ function viewSearch() {
       <p class="hint">Add places to any list from a place's card.</p>
     </section>
     <section class="main" style="order:1">
+      <div class="art">${ART.citrus}</div>
       <label class="ask" for="q" style="font-size:26px">Find it by name, note, review, vibe or kind of place</label>
       <input class="field big" id="q" type="search" value="${esc(S.q)}" placeholder="quiet coffee, rainy day, temples, “go early”…" autocomplete="off">
       <p class="muted" style="font-size:14px;margin:12px 0 4px">${rows.length} ${rows.length === 1 ? 'place' : 'places'}${browseName ? ` in ${esc(browseName)}` : ''}${S.q.trim() ? ` for “${esc(S.q.trim())}”` : ''}</p>
@@ -290,7 +293,7 @@ function viewAdd() {
   const st = S.busy;
   const pending = S.saves.filter((s) => s.lookup_status === 'pending').length;
   return `<main class="wrap">
-    <div class="sc eyebrow">${S.viewAs ? `Adding to ${esc(S.viewAsName)}'s atlas` : 'Your own atlas, nobody else’s'}</div>
+    <div class="art">${ART.postcards}</div><div class="sc eyebrow">${S.viewAs ? `Adding to ${esc(S.viewAsName)}'s atlas` : 'Your own atlas, nobody else’s'}</div>
     <h1>${S.saves.length ? 'Add places' : `Welcome${S.me?.display_name && !S.viewAs ? ', <em>' + esc(S.me.display_name) + '.</em>' : '.'}`}</h1>
     <p class="lede">Everything here is built from your saves and your notes alone. Nothing is shared unless you choose to.</p>
     ${st.progress ? `<div class="panel" style="margin:24px 0 0"><div>${esc(st.progress.label)}</div><div class="progress"><i style="width:${st.progress.pct}%"></i></div></div>` : pending ? `<div class="panel" style="margin:24px 0 0">${pending} places are waiting to be looked up. <button class="link" data-act="enrich">Look them up now</button></div>` : ''}
@@ -331,7 +334,7 @@ function viewFriends() {
   const iFollow = S.follows.filter((f) => f.i_am === 'follower');
   const followMe = S.follows.filter((f) => f.i_am === 'followee');
   const theirLists = S.shared;
-  return `<main class="wrap"><div class="sc eyebrow">Private by default</div><h1>Friends</h1>
+  return `<main class="wrap"><div class="art">${ART.birds}</div><div class="sc eyebrow">Private by default</div><h1>Friends</h1>
     <p class="lede">Nobody sees your places unless you say so. When you follow someone, they decide whether to let you in — and then only the lists they choose to share.</p>
     <div class="split" style="margin-top:40px"><section class="main" style="flex-basis:380px">
       <h3 style="border-bottom:1px solid var(--line);padding-bottom:8px">People you follow</h3>
