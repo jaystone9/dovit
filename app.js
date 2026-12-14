@@ -1,6 +1,6 @@
 // wander.earth — your saved places, made personal.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
-import { ART, WOBBLE, FOOTER } from './art.js?v=16';
+import { ART, WOBBLE, FOOTER } from './art.js?v=17';
 
 const SUPABASE_URL = 'https://mlmupewmjcfrjckkurwu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Ed860HAepDUk5YUSam0M0Q_c3Tm1_2X';
@@ -675,7 +675,7 @@ async function writeDay(prompt) {
   S.plan = error ? { error: await fnError(error) } : data;
   loadPlans(); render();
 }
-async function fnError(error) { try { const j = await error.context.json(); return j.error || error.message; } catch { return error.message; } }
+async function fnError(error) { try { const j = await error.context.json(); if (j?.error) return j.error; } catch {} return /Failed to send|fetch|network/i.test(error?.message || '') ? 'Couldn’t reach wander.earth just now. Check your connection and try again.' : 'Something went wrong. Please try again.'; }
 async function loadPlans() { const { data } = await sb.from('itineraries').select('id, title, prompt, body, created_at').eq('owner', owner()).order('created_at', { ascending: false }).limit(20); S.plans = data || []; render(); }
 
 async function saveName(name) {

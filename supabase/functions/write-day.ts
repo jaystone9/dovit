@@ -2,7 +2,7 @@
 // Body: { prompt, anchor_save_id?, anchor?: {lat,lng,name}, source?: "saved"|"mix"|"new", as_user? }
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { findIdeas, MODE_TEXT } from "./ideas.ts";
+import { askJSON, findIdeas, MODE_TEXT } from "./ideas.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 const km = (a: any, b: any) => {
@@ -13,6 +13,9 @@ const km = (a: any, b: any) => {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  try { return await handle(req); } catch (e) { console.error(e); return Response.json({ error: "Something went wrong on our side. Please try again." }, { status: 500, headers: cors }); }
+});
+async function handle(req: Request) {
   const aKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!aKey) return Response.json({ error: "Day planning isn't set up yet." }, { status: 503, headers: cors });
   const url = Deno.env.get("SUPABASE_URL")!;
@@ -63,20 +66,14 @@ Deno.serve(async (req) => {
   const sys = `You plan one day for a person. ${MODE_TEXT[source]}
 Saved places have plain ids; NEW_IDEAS have ids starting "g:". Only use ids from these lists.
 Write warmly, simply and specifically, like a friend who read their notes. Quote their notes when useful. For new ideas, say plainly why they fit this person's interests, and never invent facts like prices or hours. Respect opening hours when given. Order stops so the walking makes sense using coordinates; estimate walk minutes at about 80 m per minute, written like "12 min walk".
-Return only JSON: {"title": string, "stops": [{"time": "9:30", "id": string, "name": string, "walk": string, "why": string}], "left_out": [{"name": string, "why": string}]}. 4 to 9 stops.`;
+Answer with the answer tool, in this shape: {"title": string, "stops": [{"time": "9:30", "id": string, "name": string, "walk": string, "why": string}], "left_out": [{"name": string, "why": string}]}. 4 to 9 stops.`;
   const msg = `Their request: ${body.prompt}\n${center ? `Starting point: ${center.name ?? "where they are now"}\n` : ""}What they love, in their words: ${prof?.taste ?? "(not written yet)"}\nTHEIR SAVED PLACES:\n${JSON.stringify(places)}\nNEW_IDEAS:\n${JSON.stringify(newIdeas)}`;
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST", headers: { "x-api-key": aKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: Deno.env.get("DOVIT_WRITER_MODEL") ?? "claude-sonnet-5-5", max_tokens: 3000, system: sys, messages: [{ role: "user", content: msg }] }),
-  });
-  const j = await r.json();
-  if (!r.ok) return Response.json({ error: "Couldn't plan the day right now. Try again in a minute." }, { status: 502, headers: cors });
-  const text: string = j.content?.find((c: any) => c.type === "text")?.text ?? "{}";
-  const plan = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+  const plan: any = await askJSON(aKey, sys, msg, { type: "object", properties: { title: { type: "string" }, stops: { type: "array", items: { type: "object", properties: { time: { type: "string" }, id: { type: "string" }, name: { type: "string" }, walk: { type: "string" }, why: { type: "string" } }, required: ["time", "id", "name", "why"] } }, left_out: { type: "array", items: { type: "object", properties: { name: { type: "string" }, why: { type: "string" } }, required: ["name", "why"] } } }, required: ["title", "stops"] }, 3000);
+  if (!plan) return Response.json({ error: "Couldn't plan the day right now. Try again in a minute." }, { status: 502, headers: cors });
   const byG = new Map(ideas.map((x) => ["g:" + x.gid, x]));
   const savedIds = new Set(places.map((p) => p.id));
   plan.stops = (plan.stops ?? []).filter((st: any) => savedIds.has(st.id) || byG.has(st.id)).map((st: any) => byG.has(st.id) ? { ...st, new: true, idea: byG.get(st.id), id: null } : st);
   plan.source = source;
   const { data: saved } = await db.from("itineraries").insert({ owner, title: plan.title, prompt: body.prompt, anchor_save_id: anchorSave?.id ?? null, body: plan }).select("id").single();
   return Response.json({ id: saved?.id, ...plan }, { headers: cors });
-});
+}
