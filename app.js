@@ -1,6 +1,6 @@
 // wander.earth — your saved places, made personal.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
-import { ART, WOBBLE, FOOTER } from './art.js?v=13';
+import { ART, WOBBLE, FOOTER } from './art.js?v=14';
 
 const SUPABASE_URL = 'https://mlmupewmjcfrjckkurwu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Ed860HAepDUk5YUSam0M0Q_c3Tm1_2X';
@@ -318,7 +318,9 @@ function drawMapDots() {
   const pts = [];
   S.saves.filter(hasLoc).filter(ok).forEach((s) => {
     const c = COL[moodOf(s)], been = s.status === 'been';
-    const m = L.marker([P(s).lat, P(s).lng], { title: nameOf(s), icon: L.divIcon({ className: 'pin', html: `<i style="background:${been ? '#F7EFE6' : c};border-color:${c}"></i>`, iconSize: [18, 18] }) });
+    const sel = S.sel === s.id;
+    const m = L.marker([P(s).lat, P(s).lng], { title: nameOf(s), zIndexOffset: sel ? 1000 : 0, icon: L.divIcon({ className: 'pin' + (sel ? ' sel' : ''), html: `<i style="background:${been ? '#F7EFE6' : c};border-color:${c}"></i>`, iconSize: [18, 18] }) });
+    if (sel) m.bindTooltip(esc(nameOf(s)), { permanent: true, direction: 'top', offset: [0, -12], className: 'pinlabel' });
     m.on('click', () => openPlace(s.id));
     LLAYER.addLayer(m); pts.push([P(s).lat, P(s).lng]);
   });
@@ -865,6 +867,13 @@ function nearMe() {
 }
 function openPlace(id) {
   S.sel = id; S.busy.confirmRemove = null; render();
+  const sv = S.saves.find((x) => x.id === id);
+  if (S.view === 'map' && LMAP && sv && hasLoc(sv)) {
+    const wide = innerWidth >= 900, ll = [P(sv).lat, P(sv).lng];
+    const pt = LMAP.latLngToContainerPoint(ll), size = LMAP.getSize();
+    const target = wide ? L.point((size.x - 520) / 2, size.y / 2) : L.point(size.x / 2, size.y * 0.25);
+    LMAP.panBy(pt.subtract(target), { animate: true });
+  }
   const s = S.saves.find((x) => x.id === id);
   if (s?.place_id && !P(s).enriched_at && !openPlace.loading?.has(s.place_id)) loadDetails(s);
 }

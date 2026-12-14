@@ -180,7 +180,7 @@ ol.steps li { margin-bottom: 6px; }
 /* ---- map ---- */
 .mapbar { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: baseline; margin: 14px 0 12px; }
 .map-slot { position: relative; }
-.leafmap { height: min(70vh, 720px); min-height: 380px; border: 1px solid var(--line); background: #EAE4DA; }
+.leafmap { position: relative; z-index: 0; isolation: isolate; height: min(70vh, 720px); min-height: 380px; border: 1px solid var(--line); background: #EAE4DA; }
 .leafmap .leaflet-tile-pane { filter: grayscale(.55) sepia(.38) contrast(.92) brightness(1.04); }
 .pin i { display: block; width: 14px; height: 14px; margin: 2px; border-radius: 50%; border: 2.5px solid; box-sizing: border-box; box-shadow: 0 1px 2px rgba(42,37,31,.3); }
 .clus { background: rgba(164,83,63,.18); border-radius: 50%; display: flex !important; align-items: center; justify-content: center; }
@@ -201,3 +201,7 @@ ul.why li { margin-bottom: 4px; }
 .check { margin: 8px 0 6px; font-size: 15px; color: var(--ink-2); }
 .check .serif { font-size: 18px; }
 @media (max-width: 560px) { ol.shortlist .thumb { width: 60px !important; height: 60px !important; } }
+
+.pin.sel i { width: 22px; height: 22px; margin: -2px; border-width: 3px; box-shadow: 0 0 0 4px #F7EFE6, 0 0 0 6px #2A251F; }
+.leaflet-tooltip.pinlabel { background: #2A251F; color: #F7EFE6; border: 0; border-radius: 2px; font: 400 16px var(--serif); padding: 3px 8px; box-shadow: none; }
+.leaflet-tooltip.pinlabel::before { display: none; }
