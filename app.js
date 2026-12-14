@@ -101,7 +101,7 @@ const tabBtn = (k, label, path) => `<button class="${S.view === k ? 'on' : ''}" 
 function accountMenu() {
   return `<div class="panel">
     <form id="nameform" style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;max-width:520px">
-      <div style="flex:1;min-width:200px"><label class="sc muted" for="dn">Your name in Wander</label>
+      <div style="flex:1;min-width:200px"><label class="sc muted" for="dn">Your name in wander.earth</label>
       <input class="field" id="dn" value="${esc(S.me?.display_name || '')}" maxlength="40" autocomplete="nickname" placeholder="What friends will see"></div>
       <button class="link">Save</button></form>
     <form id="pwform" style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;max-width:520px;margin-top:14px">
@@ -128,14 +128,14 @@ function renderSignIn() {
       <input class="field" id="em" type="email" autocomplete="email" required placeholder="you@example.com" value="${esc(S.busy.email || '')}">
       ${mode !== 'link' ? `<label class="ask" for="pw" style="margin-top:18px">${mode === 'new' ? 'Choose a password' : 'Password'}</label>
       <input class="field" id="pw" type="password" autocomplete="${mode === 'new' ? 'new-password' : 'current-password'}" minlength="8" required placeholder="at least 8 characters">` : ''}
-      ${mode === 'new' ? `<label class="ask" for="nm" style="margin-top:18px">What should Wander call you?</label><input class="field" id="nm" autocomplete="nickname" maxlength="40" placeholder="Your first name">` : ''}
+      ${mode === 'new' ? `<label class="ask" for="nm" style="margin-top:18px">What should wander.earth call you?</label><input class="field" id="nm" autocomplete="nickname" maxlength="40" placeholder="Your first name">` : ''}
       <button class="btn" style="margin-top:22px">${mode === 'new' ? 'Create my atlas' : mode === 'link' ? 'Email me a sign-in link' : 'Sign in'}</button>
       <p class="err" id="sierr" role="alert">${esc(S.busy.err || '')}</p>
       <div class="chipline" style="margin-top:6px">
         ${mode !== 'new' ? '<button type="button" class="link" data-mode="new">New here? Create an account</button>' : '<button type="button" class="link" data-mode="in">I already have an account</button>'}
         ${mode !== 'link' ? '<button type="button" class="link" data-mode="link">Email me a link instead</button>' : '<button type="button" class="link" data-mode="in">Use a password</button>'}
       </div>
-      <p class="hint">Wander is in private beta.</p>
+      <p class="hint">wander.earth is in private beta.</p>
     </form>`}
   </div></div>`;
   app.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { S.busy.email = $('#em')?.value || S.busy.email; S.busy.mode = b.dataset.mode; S.busy.err = ''; S.busy.sent = null; renderSignIn(); }));
@@ -300,7 +300,7 @@ function viewAdd() {
         <label class="drop" data-drop="takeout"><span class="ital">drop the Takeout zip</span><span style="font-size:14px">or tap to choose · .zip, .csv or .json</span><input type="file" id="f-takeout" accept=".zip,.csv,.json,application/zip,text/csv,application/json" multiple></label>
         ${st.takeout ? `<p class="status">${esc(st.takeout)}</p>` : ''}</div>
       <div><div class="num">ii.</div><h2 style="font-size:30px;margin-top:10px">Drop in a screenshot</h2>
-        <p style="margin:8px 0 0;color:var(--ink-2)">An Instagram post, a TikTok, a menu, a map, a sign on a door. Wander reads the places in it and asks before saving anything.</p>
+        <p style="margin:8px 0 0;color:var(--ink-2)">An Instagram post, a TikTok, a menu, a map, a sign on a door. wander.earth reads the places in it and asks before saving anything.</p>
         ${S.shot ? shotReview() : `<label class="drop" data-drop="shot"><span class="ital">drop screenshots here</span><span style="font-size:14px">or tap to pick from your photos</span><input type="file" id="f-shot" accept="image/*" multiple></label>`}
         ${st.shotmsg ? `<p class="status">${esc(st.shotmsg)}</p>` : ''}</div>
       <div><div class="num">iii.</div><h2 style="font-size:30px;margin-top:10px">Places you've been</h2>
@@ -309,7 +309,7 @@ function viewAdd() {
         <label class="drop" data-drop="timeline"><span class="ital">drop Timeline.json</span><span style="font-size:14px">or tap to choose</span><input type="file" id="f-timeline" accept=".json,application/json"></label>
         ${st.timeline ? `<p class="status">${esc(st.timeline)}</p>` : ''}</div>
       <div><div class="num">iv.</div><h2 style="font-size:30px;margin-top:10px">Tell it what you love</h2>
-        <p style="margin:8px 0 14px;color:var(--ink-2)">A few words in your own voice. Wander reads them next to your notes when it writes your days.</p>
+        <p style="margin:8px 0 14px;color:var(--ink-2)">A few words in your own voice. wander.earth reads them next to your notes when it writes your days.</p>
         <label for="taste" class="sc muted">I go out of my way for</label>
         <textarea class="field" id="taste" rows="3" style="margin-top:8px" placeholder="ceramics studios, natural wine, a hike that ends at a view…">${esc(S.viewAs ? (S.busy.otherTaste || '') : (S.me?.taste || ''))}</textarea>
         <button class="link" data-act="save-taste" style="margin-top:10px">Save</button></div>
@@ -338,7 +338,7 @@ function viewFriends() {
       ${iFollow.map((f) => `<div class="row" style="justify-content:space-between"><span class="grow"><span class="serif" style="font-size:24px">${esc(f.other_name)}</span><span class="sub">${f.status === 'accepted' ? 'Following' : 'Request sent — they decide'}</span></span><button class="link" data-unfollow="${f.followee}" style="font-size:14px">${f.status === 'accepted' ? 'Unfollow' : 'Cancel'}</button></div>`).join('') || '<p class="muted">Nobody yet.</p>'}
       <form id="follow" style="margin-top:22px"><label class="ask" for="fe" style="font-size:20px">Follow someone by email</label>
         <div style="display:flex;gap:12px;align-items:flex-end"><input class="field" id="fe" type="email" placeholder="name@example.com" style="flex:1"><button class="link">Ask</button></div>
-        <p class="hint">They'll see your request next time they open Wander.</p></form>
+        <p class="hint">They'll see your request next time they open wander.earth.</p></form>
       <h3 style="border-bottom:1px solid var(--line);padding:36px 0 8px">Who follows you</h3>
       ${followMe.map((f) => `<div class="row"><span class="grow"><span class="serif" style="font-size:24px">${esc(f.other_name)}</span><span class="sub">${f.status === 'accepted' ? 'Can see your shared lists' : 'Wants to follow you'}</span></span>${f.status === 'pending' ? `<button class="link" data-accept="${f.follower}" style="margin-right:14px">Let them in</button><button class="link" data-decline="${f.follower}">Decline</button>` : `<button class="link" data-decline="${f.follower}" style="font-size:14px">Remove</button>`}</div>`).join('') || '<p class="muted">Nobody yet.</p>'}
       ${theirLists.length ? `<h3 style="border-bottom:1px solid var(--line);padding:36px 0 8px">Shared with you</h3>${theirLists.map((l) => `<details style="border-bottom:1px dotted var(--line);padding:10px 0"><summary class="serif" style="font-size:22px;cursor:pointer">${esc(l.name)} <span class="muted" style="font-size:14px;font-family:var(--sans)">· ${esc(l.owner_name)} · ${(l.items || []).length}</span></summary>${(l.items || []).map((it) => `<div style="padding:8px 0 0 4px"><span class="serif" style="font-size:19px">${esc(it.name)}</span>${it.note ? `<div class="ital muted" style="font-size:16px">“${esc(it.note)}”</div>` : ''}</div>`).join('')}</details>`).join('')}` : ''}
@@ -485,7 +485,7 @@ async function loadFriends() {
   S.shared = (lists || []).filter((l) => okOwners.has(l.owner)).map((l) => ({ name: l.name, owner_name: names[l.owner] || 'A friend', items: (l.list_items || []).map((li) => ({ name: li.saves?.places?.name || li.saves?.raw_title, note: li.saves?.note })) }));
   render();
 }
-async function follow(email) { if (!email.trim()) return; const { error } = await sb.rpc('request_follow', { target_email: email }); if (error) return toast(error.message); toast('If they use Wander, they’ll see your request.'); loadFriends(); }
+async function follow(email) { if (!email.trim()) return; const { error } = await sb.rpc('request_follow', { target_email: email }); if (error) return toast(error.message); toast('If they use wander.earth, they’ll see your request.'); loadFriends(); }
 async function answerFollow(follower, yes) {
   const q = sb.from('follows'); const { error } = yes ? await q.update({ status: 'accepted' }).eq('follower', follower).eq('followee', S.user.id) : await q.delete().eq('follower', follower).eq('followee', S.user.id);
   if (error) toast(error.message); loadFriends();
@@ -544,14 +544,14 @@ async function importTakeout(files) {
       for (let i = 0; i < rows.length; i += 400) {
         const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== ''));
         const chunk = rows.slice(i, i + 400).filter((r) => r.title).map((r) => clean({ owner: o, raw_title: r.address && !r.url ? `${r.title}, ${r.address}` : r.title, raw_url: key(r), note: r.note, comment: r.comment, ...extra(r) }));
-        // defaultToNull:false keeps notes you wrote in Wander when a re-import has none
+        // defaultToNull:false keeps notes you wrote in wander.earth when a re-import has none
         const { data, error } = await sb.from('saves').upsert(chunk, { onConflict: 'owner,raw_url', defaultToNull: false }).select('id, raw_url');
         if (error) throw error; out.push(...data); done += chunk.length; say(`Bringing in your places… ${done} of ${total}`);
       }
       return out;
     };
     for (const l of lists) {
-      // keep any note already written in Wander: only fill note when the import has one
+      // keep any note already written in wander.earth: only fill note when the import has one
       const rows = l.rows;
       const { data: list, error } = await sb.from('lists').upsert({ owner: o, name: l.name, source: 'takeout' }, { onConflict: 'owner,name' }).select('id').single();
       if (error) throw error;
