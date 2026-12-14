@@ -655,17 +655,17 @@ async function importTakeout(files) {
       if (error) throw error;
       const saved = await upsertSaves(rows, () => ({ source: 'list' }));
       const items = saved.map((s) => ({ list_id: list.id, save_id: s.id }));
-      for (let i = 0; i < items.length; i += 500) await sb.from('list_items').upsert(items.slice(i, i + 500), { onConflict: 'list_id,save_id', ignoreDuplicates: true });
+      for (let i = 0; i < items.length; i += 500) { const { error: le } = await sb.from('list_items').upsert(items.slice(i, i + 500), { onConflict: 'list_id,save_id', ignoreDuplicates: true }); if (le) throw le; }
     }
     if (starred.length) {
       const { data: list } = await sb.from('lists').upsert({ owner: o, name: 'Starred', source: 'takeout' }, { onConflict: 'owner,name' }).select('id').single();
       const saved = await upsertSaves(starred, () => ({ source: 'starred' }));
-      await sb.from('list_items').upsert(saved.map((s) => ({ list_id: list.id, save_id: s.id })), { onConflict: 'list_id,save_id', ignoreDuplicates: true });
+      { const { error: le } = await sb.from('list_items').upsert(saved.map((s) => ({ list_id: list.id, save_id: s.id })), { onConflict: 'list_id,save_id', ignoreDuplicates: true }); if (le) throw le; }
     }
     if (reviews.length) {
       const { data: list } = await sb.from('lists').upsert({ owner: o, name: 'Places I reviewed', source: 'takeout' }, { onConflict: 'owner,name' }).select('id').single();
       const saved = await upsertSaves(reviews, (r) => ({ source: 'review', my_rating: r.rating, my_review: r.text, status: 'been' }));
-      await sb.from('list_items').upsert(saved.map((s) => ({ list_id: list.id, save_id: s.id })), { onConflict: 'list_id,save_id', ignoreDuplicates: true });
+      { const { error: le } = await sb.from('list_items').upsert(saved.map((s) => ({ list_id: list.id, save_id: s.id })), { onConflict: 'list_id,save_id', ignoreDuplicates: true }); if (le) throw le; }
     }
     say(`Brought in ${total} places from ${lists.length + (starred.length ? 1 : 0) + (reviews.length ? 1 : 0)} lists. Now looking each one up…`);
     await loadSaves(); render(); enrichLoop();
