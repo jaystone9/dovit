@@ -100,7 +100,11 @@ const tabBtn = (k, label, path) => `<button class="${S.view === k ? 'on' : ''}" 
 
 function accountMenu() {
   return `<div class="panel">
-    <div class="chipline" style="align-items:baseline"><span class="muted" style="font-size:14px">${esc(S.user.email)}</span><button class="link" data-act="signout">Sign out</button></div>
+    <form id="nameform" style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;max-width:520px">
+      <div style="flex:1;min-width:200px"><label class="sc muted" for="dn">Your name in Dovit</label>
+      <input class="field" id="dn" value="${esc(S.me?.display_name || '')}" maxlength="40" autocomplete="nickname" placeholder="What friends will see"></div>
+      <button class="link">Save</button></form>
+    <div class="chipline" style="align-items:baseline;margin-top:12px"><span class="muted" style="font-size:14px">${esc(S.user.email)}</span><button class="link" data-act="signout">Sign out</button></div>
     ${S.isAdmin ? `<div style="margin-top:12px"><div class="sc muted">Beta admin · only you see this</div>
       <div class="chipline" style="align-items:baseline;margin-top:4px"><span class="ital" style="font-size:20px">View as</span>
       ${S.people.length ? S.people.filter((p) => p.id !== S.user.id).map((p) => `<button class="word" data-viewas="${p.id}" data-name="${esc(p.display_name || p.email)}" style="color:var(--ink);text-decoration:underline;text-underline-offset:4px">${esc(p.display_name || p.email)}</button>`).join('') || '<span class="muted">nobody else has signed up yet</span>' : '<button class="link" data-act="load-people">show people</button>'}</div></div>` : ''}
@@ -355,6 +359,7 @@ function wire() {
     $('#anchorhits').querySelectorAll('[data-anchor]').forEach((b) => b.addEventListener('click', () => { S.anchor = b.dataset.anchor; render(); }));
   });
   $('#dayform')?.addEventListener('submit', (e) => { e.preventDefault(); writeDay($('#ask').value); });
+  $('#nameform')?.addEventListener('submit', (e) => { e.preventDefault(); saveName($('#dn').value); });
   $('#newlist')?.addEventListener('submit', (e) => { e.preventDefault(); newList($('#nl').value); });
   $('#follow')?.addEventListener('submit', (e) => { e.preventDefault(); follow($('#fe').value); });
   $('#f-takeout')?.addEventListener('change', (e) => importTakeout([...e.target.files]));
@@ -426,6 +431,12 @@ async function writeDay(prompt) {
 async function fnError(error) { try { const j = await error.context.json(); return j.error || error.message; } catch { return error.message; } }
 async function loadPlans() { const { data } = await sb.from('itineraries').select('id, title, prompt, body, created_at').eq('owner', owner()).order('created_at', { ascending: false }).limit(20); S.plans = data || []; render(); }
 
+async function saveName(name) {
+  name = name.trim().slice(0, 40); if (!name) return toast('Pick a name with at least one letter.');
+  const { error } = await sb.from('profiles').update({ display_name: name }).eq('id', S.user.id);
+  if (error) return toast(error.message);
+  S.me.display_name = name; S.adminMenu = false; toast('Name saved.');
+}
 async function saveTaste() {
   const taste = $('#taste').value.trim();
   const { error } = await sb.from('profiles').update({ taste }).eq('id', owner());
