@@ -1,6 +1,6 @@
 // wander.earth — your saved places, made personal.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
-import { ART, WOBBLE, FOOTER } from './art.js?v=14';
+import { ART, WOBBLE, FOOTER } from './art.js?v=15';
 
 const SUPABASE_URL = 'https://mlmupewmjcfrjckkurwu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Ed860HAepDUk5YUSam0M0Q_c3Tm1_2X';
@@ -12,7 +12,7 @@ const MOODS = [['all', 'everything'], ['nature', 'the outdoors'], ['art', 'art &
 const WALK_KM_PER_MIN = 0.08;
 
 const S = {
-  user: null, me: null, isAdmin: false, viewAs: null, viewAsName: '', view: 'nearby',
+  user: null, me: null, isAdmin: false, viewAs: null, viewAsName: '', view: 'nearby', src: (() => { try { return localStorage.getItem('we_src') || 'saved'; } catch { return 'saved'; } })(),
   saves: [], lists: [], loading: true, anchor: null, sel: null, mood: 'all', hideBeen: false,
   q: '', results: null, browse: null, plan: null, planBusy: false, plans: [],
   follows: [], shared: [], people: [], adminMenu: false, toast: '', busy: {}, shot: null,
@@ -371,13 +371,28 @@ function planTabs() {
   const m = S.planMode || 'day';
   return `<div class="modes" role="tablist" aria-label="What to make"><button role="tab" class="mode ${m === 'day' ? 'on' : ''}" aria-selected="${m === 'day'}" data-mode="day">Plan a day</button><button role="tab" class="mode ${m === 'short' ? 'on' : ''}" aria-selected="${m === 'short'}" data-mode="short">Make a shortlist</button></div>`;
 }
+const SRC_LABEL = { saved: 'my saved places', mix: 'a mix', new: 'new ideas' };
+function drawFrom() {
+  const v = S.src || 'saved';
+  return `<div style="margin-top:16px"><div class="sc muted">Draw from</div><div class="modes" role="radiogroup" aria-label="Draw from" style="margin-top:4px">${['saved', 'mix', 'new'].map((k) => `<button type="button" role="radio" class="mode ${v === k ? 'on' : ''}" aria-checked="${v === k}" data-src="${k}">${SRC_LABEL[k]}</button>`).join('')}</div>
+    <p class="hint" style="margin-top:4px">${v === 'saved' ? 'Only places you’ve saved.' : v === 'mix' ? 'Your saved places first, plus a few new ones that fit what you love.' : 'Mostly new places that fit what you love, with a saved favorite if it fits.'}</p></div>`;
+}
+const ideaThumb = (x, size) => x?.photo ? `<img class="thumb" src="${photoUrl(x.photo, 160)}" alt="" loading="lazy" width="${size}" height="${size}" style="width:${size}px;height:${size}px">` : `<span class="thumb ph" style="width:${size}px;height:${size}px"></span>`;
+const newTag = '<span class="sc" style="font-size:11px;color:var(--clay);border-bottom:1px solid var(--clay);margin-left:2px">New idea</span>';
+function ideaLinks(x, key) {
+  if (!x) return '';
+  const dir = x.lat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${x.lat},${x.lng}&destination_place_id=${encodeURIComponent(x.gid)}&travelmode=walking" target="_blank" rel="noopener" style="font-size:14px">Directions</a>` : '';
+  const gm = x.maps_url ? `<a href="${esc(x.maps_url)}" target="_blank" rel="noopener" style="font-size:14px">Google Maps</a>` : '';
+  const sv = x.saved ? '<span class="muted" style="font-size:14px">Saved ✓</span>' : `<button type="button" class="link" style="font-size:14px" data-saveidea="${key}">Save to my places</button>`;
+  return `<div class="chipline" style="margin-top:6px">${sv}${dir}${gm}</div>`;
+}
 const SHORT_EXAMPLES = ['Top 5 villages I’ve saved in Japan that feel quiet and old, ideally near hot springs.', 'The best 3 places to stay from my Europe lists for a slow week by the sea.', 'Which of my saved LA restaurants are worth a special trip, and which can I skip?'];
 function viewShortlist() {
   const r = S.short;
   return `<main class="wrap" style="max-width:980px">
-    <div class="art">${ART.citrus}</div><div class="sc eyebrow">From everything you've saved</div>
+    <div class="art">${ART.citrus}</div><div class="sc eyebrow">${(S.src || 'saved') === 'saved' ? 'From everything you’ve saved' : 'Your places, plus new ideas'}</div>
     <h1>${r?.title ? esc(r.title) : 'Make me <em>a shortlist</em>'}</h1>
-    <p class="lede">Ask for the best few of your saved places for anything — a region, a kind of place, a feeling. You get a ranked shortlist with reasons, to look into and decide yourself.</p>
+    <p class="lede">Ask for the best few places for anything — a region, a kind of place, a feeling. You get a ranked shortlist with reasons, to look into and decide yourself.</p>
     <div style="clear:both;margin-top:22px">${planTabs()}</div>
     <form id="shortform" style="margin-top:22px">
       <label class="ask" for="sq">What are you looking for?</label>
@@ -387,18 +402,19 @@ function viewShortlist() {
         <label style="font-size:15px">Look in <select id="slist" style="font:inherit;background:transparent;border:0;border-bottom:1px solid var(--ink);min-height:40px;max-width:60vw"><option value="">all my places</option>${S.lists.map((l) => `<option value="${l.id}" ${S.busy.slist === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>
         <label style="font-size:15px">How many <select id="scount" style="font:inherit;background:transparent;border:0;border-bottom:1px solid var(--ink);min-height:40px">${[3, 5, 8, 10].map((n) => `<option ${+(S.busy.scount || 5) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       </div>
+      ${drawFrom()}
       <button class="btn" style="margin-top:18px" ${S.shortBusy ? 'disabled' : ''}>${S.shortBusy ? 'Reading your places…' : 'Make my shortlist'}</button>
-      <p class="hint">${S.shortBusy ? 'This takes about 30 seconds.' : 'Takes about 30 seconds. Only picks from places you saved.'}</p>
+      <p class="hint">${S.shortBusy ? 'This takes about 30 seconds.' : `Takes about 30 seconds. Drawing from ${SRC_LABEL[S.src || 'saved']}.`}</p>
     </form>
     ${r?.error ? `<p class="err">${esc(r.error)}</p>` : ''}
-    ${r?.picks ? `<p class="muted" style="font-size:14px;margin-top:28px">Looked through ${(r.considered ?? r.looked_at ?? 0).toLocaleString()} of your places${r.considered > r.looked_at ? ` (the ${r.looked_at} with the most to go on)` : ''}.${r.note ? ' ' + esc(r.note) : ''}</p>
-      <ol class="shortlist">${r.picks.map((p, i) => { const s = S.saves.find((x) => x.id === p.id); return `<li><div class="rank">${i + 1}</div>${s ? thumb(s, 84) : ''}<div style="flex:1;min-width:0">
-        <button class="n" data-open="${p.id}">${esc(p.name)}</button><div class="muted" style="font-size:14px">${esc(p.where || '')}</div>
+    ${r?.picks ? `<p class="muted" style="font-size:14px;margin-top:28px">Looked through ${(r.considered ?? r.looked_at ?? 0).toLocaleString()} of your places${r.considered > r.looked_at ? ` (the ${r.looked_at} with the most to go on)` : ''}${r.ideas ? ` and ${r.ideas} new ones` : ''}.${r.note ? ' ' + esc(r.note) : ''}</p>
+      <ol class="shortlist">${r.picks.map((p, i) => { const s = p.id && S.saves.find((x) => x.id === p.id); return `<li><div class="rank">${i + 1}</div>${s ? thumb(s, 84) : p.new ? ideaThumb(p.idea, 84) : ''}<div style="flex:1;min-width:0">
+        ${s ? `<button class="n" data-open="${p.id}">${esc(p.name)}</button>` : `<span class="n">${esc(p.name)}</span>`}${p.new ? ' ' + newTag : ''}<div class="muted" style="font-size:14px">${esc(p.where || '')}</div>
         <ul class="why">${(p.why || []).map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
         ${p.to_check ? `<p class="check"><em class="serif">Worth checking —</em> ${esc(p.to_check)}</p>` : ''}
-        <div class="chipline">${s && hasLoc(s) ? `<a href="${dirUrl(s)}" target="_blank" rel="noopener" style="font-size:14px">Directions</a>` : ''}${s && P(s).maps_url ? `<a href="${esc(P(s).maps_url)}" target="_blank" rel="noopener" style="font-size:14px">Google Maps</a>` : ''}</div>
+        ${p.new && !s ? ideaLinks(p.idea, 'short:' + i) : `<div class="chipline">${s && hasLoc(s) ? `<a href="${dirUrl(s)}" target="_blank" rel="noopener" style="font-size:14px">Directions</a>` : ''}${s && P(s).maps_url ? `<a href="${esc(P(s).maps_url)}" target="_blank" rel="noopener" style="font-size:14px">Google Maps</a>` : ''}</div>`}
       </div></li>`; }).join('')}</ol>
-      ${r.picks.length ? `<div class="actions"><button class="btn" data-act="short-save">Save these as a list</button><button class="btn ghost" data-act="short-map">See them on the map</button></div>` : ''}` : ''}
+      ${r.picks.length ? `${r.picks.some((p) => !p.id) ? '<p class="hint">New ideas join the list once you save them to your places.</p>' : ''}<div class="actions"><button class="btn" data-act="short-save">Save these as a list</button><button class="btn ghost" data-act="short-map">See them on the map</button></div>` : ''}` : ''}
     ${S.plans.filter((p) => p.body?.kind === 'shortlist').length ? `<div style="margin-top:48px"><div class="sc muted">Shortlists you've made</div>${S.plans.filter((p) => p.body?.kind === 'shortlist').map((p) => `<button class="row" data-plan="${p.id}"><span class="grow serif" style="font-size:20px">${esc(p.title || p.prompt)}</span><span class="muted" style="font-size:13px">${new Date(p.created_at).toLocaleDateString()}</span></button>`).join('')}</div>` : ''}
   </main>`;
 }
@@ -407,7 +423,7 @@ function viewDay() {
   const a = anchorObj();
   const plan = S.plan;
   return `<main class="wrap" style="max-width:980px">
-    <div class="art">${ART.arc}</div><div class="sc eyebrow">Written from your saved places</div>
+    <div class="art">${ART.arc}</div><div class="sc eyebrow">${(S.src || 'saved') === 'saved' ? 'Written from your saved places' : 'Your places, plus new ideas'}</div>
     <h1>${plan?.title ? esc(plan.title) : 'Plan me <em>a day</em>'}</h1>
     <div style="clear:both;margin-top:22px">${planTabs()}</div>
     <form id="dayform" style="margin-top:22px;clear:both">
@@ -415,11 +431,12 @@ function viewDay() {
       <textarea class="field" id="ask" rows="3" style="margin-top:10px" placeholder="Describe it in your own words…">${esc(S.busy.ask || '')}</textarea>
       <div style="margin-top:10px"><div class="sc muted">Or start from one of these</div>${DAY_EXAMPLES.map((x, i) => `<button type="button" class="example" data-example="${i}">${esc(x)}</button>`).join('')}</div>
       <p class="muted" style="font-size:15px;margin:14px 0 0">${a ? `Starting near <em class="serif" style="font-size:18px;color:var(--ink)">${esc(nameOf(a))}</em> · <button type="button" class="link" data-act="change-anchor">change</button>` : 'Tip: pick a starting point in Wander nearby first, or name a neighborhood above.'}</p>
+      ${drawFrom()}
       <button class="btn" style="margin-top:16px" ${S.planBusy ? 'disabled' : ''}>${S.planBusy ? 'Writing your day…' : 'Plan my day'}</button>
-      ${S.planBusy ? `<p class="status ital" style="font-size:19px">${esc(S.busy.planMsg || 'Reading your saved places…')}</p><p class="hint">This takes about 30 seconds.</p>` : '<p class="hint">Takes about 30 seconds. Uses only places you saved, unless you ask for new ideas.</p>'}
+      ${S.planBusy ? `<p class="status ital" style="font-size:19px">${esc(S.busy.planMsg || 'Reading your saved places…')}</p><p class="hint">This takes about 30 seconds.</p>` : `<p class="hint">Takes about 30 seconds. Drawing from ${SRC_LABEL[S.src || 'saved']}.</p>`}
     </form>
     ${plan?.error ? `<p class="err">${esc(plan.error)}</p>` : ''}
-    ${plan?.stops ? `<ol class="plan" style="margin-top:34px">${plan.stops.map((st) => { const s = st.id && S.saves.find((x) => x.id === st.id); return `<li><div class="t">${esc(st.time)}</div><div class="b"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${s ? thumb(s, 52) : ''}${st.id ? `<button class="n" style="background:none;border:0;padding:0;text-align:left" data-open="${st.id}">${esc(st.name)}</button>` : `<span class="n">${esc(st.name)}</span>`}<span class="muted" style="font-size:14px">${esc(st.walk || '')}${st.new ? ' · new idea' : ''}</span></div><p style="margin:6px 0 0;color:var(--ink-2)">${esc(st.why)}</p>${s && hasLoc(s) ? `<a href="${dirUrl(s)}" target="_blank" rel="noopener" style="font-size:14px">Directions</a>` : ''}</div></li>`; }).join('')}</ol>
+    ${plan?.stops ? `<ol class="plan" style="margin-top:34px">${plan.stops.map((st, i) => { const s = st.id && S.saves.find((x) => x.id === st.id); return `<li><div class="t">${esc(st.time)}</div><div class="b"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${s ? thumb(s, 52) : st.new ? ideaThumb(st.idea, 52) : ''}${s ? `<button class="n" style="background:none;border:0;padding:0;text-align:left" data-open="${st.id}">${esc(st.name)}</button>` : `<span class="n">${esc(st.name)}</span>`}${st.new ? newTag : ''}<span class="muted" style="font-size:14px">${esc(st.walk || '')}</span></div><p style="margin:6px 0 0;color:var(--ink-2)">${esc(st.why)}</p>${st.new && !s ? ideaLinks(st.idea, 'day:' + i) : s && hasLoc(s) ? `<a href="${dirUrl(s)}" target="_blank" rel="noopener" style="font-size:14px">Directions</a>` : ''}</div></li>`; }).join('')}</ol>
       ${plan.left_out?.length ? `<div style="border-top:1px solid var(--ink);padding-top:22px;margin-top:8px"><div class="ital" style="font-size:24px">Left out, on purpose</div>${plan.left_out.map((l) => `<p style="margin:8px 0 0;color:var(--ink-2)"><strong>${esc(l.name)}</strong> — ${esc(l.why)}</p>`).join('')}</div>` : ''}` : ''}
     ${S.plans.filter((p) => p.body?.kind !== 'shortlist').length ? `<div style="margin-top:48px"><div class="sc muted">Days you've planned</div>${S.plans.filter((p) => p.body?.kind !== 'shortlist').map((p) => `<button class="row" data-plan="${p.id}"><span class="grow serif" style="font-size:20px">${esc(p.title || p.prompt)}</span><span class="muted" style="font-size:13px">${new Date(p.created_at).toLocaleDateString()}</span></button>`).join('')}</div>` : ''}
   </main>`;
@@ -551,6 +568,8 @@ function wire() {
   app.querySelectorAll('[data-decline]').forEach((b) => b.addEventListener('click', () => answerFollow(b.dataset.decline, false)));
   app.querySelectorAll('[data-unfollow]').forEach((b) => b.addEventListener('click', () => unfollow(b.dataset.unfollow)));
   app.querySelectorAll('[data-plan]').forEach((b) => b.addEventListener('click', () => { const p = S.plans.find((x) => x.id === b.dataset.plan); if (p.body?.kind === 'shortlist') S.short = { ...p.body, title: p.title }; else S.plan = p.body; render(); window.scrollTo(0, 0); }));
+  app.querySelectorAll('[data-src]').forEach((b) => b.addEventListener('click', () => { const a = $('#ask'), q = $('#sq'); if (a) S.busy.ask = a.value; if (q) S.busy.sq = q.value; S.src = b.dataset.src; try { localStorage.setItem('we_src', S.src); } catch {} render(); }));
+  app.querySelectorAll('[data-saveidea]').forEach((b) => b.addEventListener('click', () => saveIdea(b.dataset.saveidea)));
   app.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { S.planMode = b.dataset.mode; render(); }));
   app.querySelectorAll('[data-sexample]').forEach((b) => b.addEventListener('click', () => { S.busy.sq = SHORT_EXAMPLES[+b.dataset.sexample]; render(); $('#sq')?.focus(); }));
   $('#shortform')?.addEventListener('submit', (e) => { e.preventDefault(); makeShortlist(); });
@@ -606,7 +625,7 @@ async function act(a) {
   else if (a === 'near-me') nearMe();
   else if (a === 'short-save') saveShortAsList();
   else if (a === 'map-all') { S.mapOnly = null; S.mapRefit = true; render(); }
-  else if (a === 'short-map') { S.mapOnly = new Set(S.short.picks.map((p) => p.id)); S.mapRefit = true; S.view = 'map'; render(); window.scrollTo(0, 0); }
+  else if (a === 'short-map') { S.mapOnly = new Set(S.short.picks.filter((p) => p.id).map((p) => p.id)); S.mapRefit = true; S.view = 'map'; render(); window.scrollTo(0, 0); }
   else if (a === 'map-near') { navigator.geolocation?.getCurrentPosition((p) => LMAP?.setView([p.coords.latitude, p.coords.longitude], 14), () => toast('Location is off for this site.')); }
   else if (a === 'day-from-here') { S.view = 'day'; loadPlans(); render(); window.scrollTo(0, 0); }
   else if (a === 'day-from-list') { const l = S.lists.find((x) => x.id === S.browse); S.busy.ask = `A good day using places from my “${l?.name}” list.`; S.view = 'day'; loadPlans(); render(); window.scrollTo(0, 0); }
@@ -651,7 +670,7 @@ async function writeDay(prompt) {
   const msgs = ['Reading your notes…', 'Checking what’s open and how far apart things are…', 'Putting the day in a good order…', 'Almost there…'];
   let k = 0; const tick = setInterval(() => { S.busy.planMsg = msgs[Math.min(k++, msgs.length - 1)]; if (S.view === 'day') render(); }, 7000);
   const a = anchorObj();
-  const { data, error } = await sb.functions.invoke('write-day', { body: { prompt, anchor_save_id: S.anchor === 'here' ? null : S.anchor, anchor: a ? { lat: P(a).lat, lng: P(a).lng, name: nameOf(a) } : null, as_user: S.viewAs } });
+  const { data, error } = await sb.functions.invoke('write-day', { body: { prompt, anchor_save_id: S.anchor === 'here' ? null : S.anchor, anchor: a ? { lat: P(a).lat, lng: P(a).lng, name: nameOf(a) } : null, source: S.src || 'saved', as_user: S.viewAs } });
   clearInterval(tick); S.planBusy = false;
   S.plan = error ? { error: await fnError(error) } : data;
   loadPlans(); render();
@@ -910,6 +929,20 @@ async function addFound(i) {
   await sb.functions.invoke('enrich-places', { body: { limit: 5, as_user: S.viewAs } });
   await loadSaves(); render();
 }
+async function saveIdea(key) {
+  const [kind, i] = key.split(':'); const item = kind === 'day' ? S.plan?.stops?.[+i] : S.short?.picks?.[+i]; const x = item?.idea;
+  if (!x || x.saved) return;
+  const o = owner();
+  const list = (await sb.from('lists').upsert({ owner: o, name: 'Added by me', source: 'manual' }, { onConflict: 'owner,name' }).select('id').single()).data;
+  const why = Array.isArray(item.why) ? item.why.join(' ') : item.why;
+  const row = { owner: o, raw_title: [x.name, x.address].filter(Boolean).join(', '), raw_url: `place:${x.gid}`, timeline_place_id: x.gid, source: 'manual', status: 'want', note: why ? why.slice(0, 400) : null };
+  const { data: save, error } = await sb.from('saves').upsert(row, { onConflict: 'owner,raw_url', defaultToNull: false }).select('id').single();
+  if (error) return toast(error.message);
+  if (list) await sb.from('list_items').upsert({ list_id: list.id, save_id: save.id }, { onConflict: 'list_id,save_id', ignoreDuplicates: true });
+  x.saved = true; item.id = save.id; toast(`Saved ${x.name} to your places.`); render();
+  await sb.functions.invoke('enrich-places', { body: { limit: 5, as_user: S.viewAs } });
+  await loadSaves(); render();
+}
 async function removePlace() {
   const id = S.sel; if (!id) return;
   if (S.busy.confirmRemove !== id) { S.busy.confirmRemove = id; return render(); }
@@ -949,7 +982,7 @@ async function makeShortlist() {
   const prompt = ($('#sq')?.value || '').trim(); if (prompt.length < 4) return toast('Tell me what you’re looking for first.');
   S.busy.sq = prompt; S.busy.slist = $('#slist')?.value || ''; S.busy.scount = $('#scount')?.value || 5;
   S.shortBusy = true; S.short = null; render();
-  const { data, error } = await sb.functions.invoke('shortlist', { body: { prompt, list_id: S.busy.slist || null, count: +S.busy.scount, as_user: S.viewAs } });
+  const { data, error } = await sb.functions.invoke('shortlist', { body: { prompt, list_id: S.busy.slist || null, count: +S.busy.scount, source: S.src || 'saved', as_user: S.viewAs } });
   S.shortBusy = false; S.short = error ? { error: await fnError(error) } : data;
   loadPlans(); render();
 }
@@ -959,9 +992,10 @@ async function saveShortAsList() {
   while (S.lists.some((l) => l.name === name)) name = `${(r.title || 'My shortlist').slice(0, 55)} (${n++})`;
   const { data: list, error } = await sb.from('lists').insert({ owner: owner(), name, source: 'manual' }).select('id, name, visibility, source, list_items(save_id)').single();
   if (error) return toast(error.message);
-  const { error: e2 } = await sb.from('list_items').insert(r.picks.map((p) => ({ list_id: list.id, save_id: p.id })));
+  const ids = r.picks.filter((p) => p.id).map((p) => p.id);
+  const { error: e2 } = ids.length ? await sb.from('list_items').insert(ids.map((id) => ({ list_id: list.id, save_id: id }))) : {};
   if (e2) return toast(e2.message);
-  list.list_items = r.picks.map((p) => ({ save_id: p.id })); S.lists.push(list); S.lists.sort((a, b) => a.name.localeCompare(b.name));
+  list.list_items = ids.map((id) => ({ save_id: id })); S.lists.push(list); S.lists.sort((a, b) => a.name.localeCompare(b.name));
   toast(`Saved as the list “${name}”.`); render();
 }
 
