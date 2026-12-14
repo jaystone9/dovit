@@ -1,6 +1,6 @@
 // wander.earth — your saved places, made personal.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
-import { ART, WOBBLE, FOOTER } from './art.js?v=7';
+import { ART, WOBBLE, FOOTER } from './art.js?v=8';
 
 const SUPABASE_URL = 'https://mlmupewmjcfrjckkurwu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Ed860HAepDUk5YUSam0M0Q_c3Tm1_2X';
@@ -120,7 +120,7 @@ function accountMenu() {
 function renderSignIn() {
   const mode = S.busy.mode || 'in'; // in | new | link
   const sent = S.busy.sent;
-  app.innerHTML = `<div class="wrap center signin-wrap"><div class="signin-art">${ART.sunrise}<div class="sticker" aria-hidden="true"><svg viewBox="0 0 120 120"><defs><path id="cir" d="M60 60m-44 0a44 44 0 1 1 88 0a44 44 0 1 1-88 0"/></defs><circle cx="60" cy="60" r="58" fill="#F7EFE6" stroke="#2A251F" stroke-width="1.4"/><text font-family="Hanken Grotesk" font-size="10.5" letter-spacing="2.6" fill="#2A251F"><textPath href="#cir">SLOW DAYS · SAVED PLACES · GOOD NOTES ·</textPath></text><circle cx="60" cy="60" r="9" fill="#E3A98F"/></svg></div></div><div class="signin">
+  app.innerHTML = `<div class="wrap center signin-wrap"><div class="signin-art">${ART.sunrise}<div class="sticker" aria-hidden="true"><svg viewBox="0 0 120 120"><defs><path id="cir" d="M60 60m-44 0a44 44 0 1 1 88 0a44 44 0 1 1-88 0"/></defs><circle cx="60" cy="60" r="58" fill="#F7EFE6" stroke="#2A251F" stroke-width="1.4"/><text font-family="Hanken Grotesk" font-size="9.4" letter-spacing="1.4" fill="#2A251F"><textPath href="#cir">SLOW DAYS · SAVED PLACES · GOOD NOTES ·</textPath></text><circle cx="60" cy="60" r="9" fill="#E3A98F"/></svg></div></div><div class="signin">
     <div class="mark" style="font-size:56px">wander<span style="color:var(--clay)">.earth</span></div>
     <h1 style="margin-top:22px">Your saved places, <em>made personal.</em></h1>
     <p class="lede">Everything you've saved in Google Maps, your notes, and what people say about each place, turned into days worth having.</p>

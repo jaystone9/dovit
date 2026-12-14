@@ -139,7 +139,7 @@ body { background-color: var(--paper); background-image: url("data:image/svg+xml
 .foot-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 24px; padding-top: 14px; color: var(--muted); font-size: 14px; }
 .foot-mark { font-family: var(--serif); font-style: italic; font-size: 22px; color: var(--ink); }
 .foot-note { font-family: var(--serif); font-style: italic; font-size: 17px; }
-.foot-credit { letter-spacing: .08em; text-transform: uppercase; font-size: 12px; }
+.foot-credit { font-size: 14px; letter-spacing: .02em; }
 .foot-credit strong { color: var(--ink); font-weight: 600; }
 h1 em { color: var(--clay); }
 .btn { border-radius: 2px; box-shadow: 3px 3px 0 #D9A48E; }
