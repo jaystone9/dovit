@@ -1,6 +1,6 @@
 // wander.earth — your saved places, made personal.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
-import { ART, WOBBLE, FOOTER } from './art.js?v=9';
+import { ART, WOBBLE, FOOTER } from './art.js?v=10';
 
 const SUPABASE_URL = 'https://mlmupewmjcfrjckkurwu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Ed860HAepDUk5YUSam0M0Q_c3Tm1_2X';
@@ -181,8 +181,16 @@ function findBox(id = 'fp') {
     ${f.busy ? '<p class="status">Looking…</p>' : ''}${f.err ? `<p class="err">${esc(f.err)}</p>` : ''}
     ${f.results?.length ? `<div style="margin-top:8px">${f.results.map((r, i) => `<div class="row" style="gap:14px">${r.photo ? `<img class="thumb" src="${photoUrl(r.photo, 160)}" alt="" width="48" height="48" style="width:48px;height:48px">` : '<span class="thumb ph" style="width:48px;height:48px"></span>'}
       <span class="grow"><span class="serif" style="font-size:21px">${esc(r.name)}</span><span class="sub">${[r.kind, r.address].filter(Boolean).map(esc).join(' · ')}</span></span>
-      ${r.saved ? '<span class="ital" style="color:var(--sage);font-size:18px">Saved ✓</span>' : `<button class="btn" data-addfound="${i}" style="min-height:44px;padding:8px 16px">Save</button>`}</div>`).join('')}
-      <p class="hint">Saved places land in “Added by me”. Open one to add a note or put it on another list.</p></div>` : f.results && !f.busy ? '<p class="muted">Nothing found. Try adding the city, like “Kaikado Café Kyoto”.</p>' : ''}
+      ${r.saved ? '<span class="ital" style="color:var(--sage);font-size:18px">Saved ✓</span>' : f.picked === i ? '' : `<button type="button" class="btn" data-pickfound="${i}" style="min-height:44px;padding:8px 16px">Add</button>`}</div>
+      ${f.picked === i && !r.saved ? `<div class="panel" style="margin:4px 0 10px">
+        <label class="sc" for="fnote" style="color:var(--clay)">Your note (optional)</label>
+        <textarea class="field" id="fnote" rows="2" style="margin-top:6px" placeholder="Why you want to go, what to order, who told you…">${esc(f.note || '')}</textarea>
+        <div class="chipline" style="margin-top:12px;align-items:baseline"><span class="muted" style="font-size:14px">I…</span>
+          <button type="button" class="word ${f.status !== 'been' ? 'on' : ''}" data-fstatus="want" aria-pressed="${f.status !== 'been'}">want to go</button>
+          <button type="button" class="word ${f.status === 'been' ? 'on' : ''}" data-fstatus="been" aria-pressed="${f.status === 'been'}">have been</button></div>
+        <label style="display:block;margin-top:12px;font-size:15px">Put it on <select id="flist" style="font:inherit;background:transparent;border:0;border-bottom:1px solid var(--ink);min-height:36px"><option value="">Added by me</option>${S.lists.filter((l) => l.name !== 'Added by me').map((l) => `<option value="${l.id}" ${f.list === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>
+        <div style="display:flex;gap:16px;align-items:center;margin-top:14px"><button type="button" class="btn" data-addfound="${i}" style="min-height:44px;padding:8px 18px">Save place</button><button type="button" class="link" data-act="cancel-pick">Cancel</button></div>
+      </div>` : ''}`).join('')}</div>` : f.results && !f.busy ? '<p class="muted">Nothing found. Try adding the city, like “Kaikado Café Kyoto”.</p>' : ''}
   </form>`;
 }
 
@@ -446,7 +454,9 @@ function wire() {
   app.querySelectorAll('[data-unfollow]').forEach((b) => b.addEventListener('click', () => unfollow(b.dataset.unfollow)));
   app.querySelectorAll('[data-plan]').forEach((b) => b.addEventListener('click', () => { const p = S.plans.find((x) => x.id === b.dataset.plan); S.plan = p.body; render(); window.scrollTo(0, 0); }));
   app.querySelectorAll('[data-example]').forEach((b) => b.addEventListener('click', () => { S.busy.ask = DAY_EXAMPLES[+b.dataset.example]; render(); $('#ask')?.focus(); }));
-  app.querySelectorAll('[data-addfound]').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); addFound(+b.dataset.addfound); }));
+  app.querySelectorAll('[data-pickfound]').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); Object.assign(S.find, { picked: +b.dataset.pickfound, note: '', status: 'want', list: '' }); render(); $('#fnote')?.focus(); }));
+  app.querySelectorAll('[data-fstatus]').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); keepFindDraft(); S.find.status = b.dataset.fstatus; render(); }));
+  app.querySelectorAll('[data-addfound]').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); keepFindDraft(); addFound(+b.dataset.addfound); }));
   app.querySelectorAll('form.findbox').forEach((f) => f.addEventListener('submit', (e) => { e.preventDefault(); findPlaces(f.querySelector('input').value); }));
 
   const q = $('#q');
@@ -496,6 +506,7 @@ async function act(a) {
   else if (a === 'remove-place') removePlace();
   else if (a === 'rename-list') { S.busy.renaming = S.browse; render(); $('#rn')?.focus(); }
   else if (a === 'cancel-rename') { S.busy.renaming = null; render(); }
+  else if (a === 'cancel-pick') { S.find.picked = null; render(); }
   else if (a === 'delete-list') deleteList();
 }
 
@@ -760,7 +771,7 @@ async function loadDetails(s) {
   if (S.sel === s.id) render();
 }
 async function findPlaces(q) {
-  q = (q || '').trim(); S.find.q = q; if (q.length < 2) return;
+  q = (q || '').trim(); S.find.q = q; S.find.picked = null; if (q.length < 2) return;
   S.find.busy = true; S.find.err = ''; render();
   const loc = S.here || (anchorObj() ? { lat: P(anchorObj()).lat, lng: P(anchorObj()).lng } : null);
   const { data, error } = await sb.functions.invoke('find-place', { body: { q, ...(loc || {}) } });
@@ -768,14 +779,18 @@ async function findPlaces(q) {
   if (error) { S.find.err = await fnError(error); S.find.results = []; } else S.find.results = data.places || [];
   render();
 }
+function keepFindDraft() { const n = $('#fnote'); if (n) S.find.note = n.value; const l = $('#flist'); if (l) S.find.list = l.value; }
 async function addFound(i) {
   const r = S.find.results[i]; if (!r || r.saved) return;
   const o = owner();
-  const { data: list } = await sb.from('lists').upsert({ owner: o, name: 'Added by me', source: 'manual' }, { onConflict: 'owner,name' }).select('id').single();
-  const { data: save, error } = await sb.from('saves').upsert({ owner: o, raw_title: [r.name, r.address].filter(Boolean).join(', '), raw_url: `place:${r.id}`, timeline_place_id: r.id, source: 'manual' }, { onConflict: 'owner,raw_url', defaultToNull: false }).select('id').single();
+  const f = S.find;
+  const list = f.list ? { id: f.list } : (await sb.from('lists').upsert({ owner: o, name: 'Added by me', source: 'manual' }, { onConflict: 'owner,name' }).select('id').single()).data;
+  const row = { owner: o, raw_title: [r.name, r.address].filter(Boolean).join(', '), raw_url: `place:${r.id}`, timeline_place_id: r.id, source: 'manual', status: f.status === 'been' ? 'been' : 'want' };
+  if (f.note?.trim()) row.note = f.note.trim();
+  const { data: save, error } = await sb.from('saves').upsert(row, { onConflict: 'owner,raw_url', defaultToNull: false }).select('id').single();
   if (error) return toast(error.message);
   if (list) await sb.from('list_items').upsert({ list_id: list.id, save_id: save.id }, { onConflict: 'list_id,save_id', ignoreDuplicates: true });
-  r.saved = true; toast(`Saved ${r.name}.`); render();
+  r.saved = true; Object.assign(S.find, { picked: null, note: '', list: '', status: 'want' }); toast(`Saved ${r.name}.`); render();
   await sb.functions.invoke('enrich-places', { body: { limit: 5, as_user: S.viewAs } });
   await loadSaves(); render();
 }
