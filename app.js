@@ -1,6 +1,6 @@
 // wander.earth — your saved places, made personal.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
-import { ART, WOBBLE, FOOTER } from './art.js?v=11';
+import { ART, WOBBLE, FOOTER } from './art.js?v=12';
 
 const SUPABASE_URL = 'https://mlmupewmjcfrjckkurwu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Ed860HAepDUk5YUSam0M0Q_c3Tm1_2X';
@@ -302,8 +302,8 @@ async function mountMap() {
     LMAPEL = document.createElement('div'); LMAPEL.className = 'leafmap';
     slot.appendChild(LMAPEL);
     LMAP = L.map(LMAPEL, { zoomControl: true, worldCopyJump: true }).setView([30, 0], 2);
-    // Free map tiles from CARTO (no key, no billing); attribution is required and shown.
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap contributors © CARTO' }).addTo(LMAP);
+    // Free OpenStreetMap tiles (no key, no billing; fine for a small beta). Attribution is required and shown.
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(LMAP);
     LMAP._fitted = false;
   } else slot.appendChild(LMAPEL);
   setTimeout(() => LMAP.invalidateSize(), 0);
