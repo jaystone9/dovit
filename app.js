@@ -104,6 +104,10 @@ function accountMenu() {
       <div style="flex:1;min-width:200px"><label class="sc muted" for="dn">Your name in Dovit</label>
       <input class="field" id="dn" value="${esc(S.me?.display_name || '')}" maxlength="40" autocomplete="nickname" placeholder="What friends will see"></div>
       <button class="link">Save</button></form>
+    <form id="pwform" style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;max-width:520px;margin-top:14px">
+      <div style="flex:1;min-width:200px"><label class="sc muted" for="npw">Set a new password</label>
+      <input class="field" id="npw" type="password" minlength="8" autocomplete="new-password" placeholder="at least 8 characters"></div>
+      <button class="link">Save</button></form>
     <div class="chipline" style="align-items:baseline;margin-top:12px"><span class="muted" style="font-size:14px">${esc(S.user.email)}</span><button class="link" data-act="signout">Sign out</button></div>
     ${S.isAdmin ? `<div style="margin-top:12px"><div class="sc muted">Beta admin · only you see this</div>
       <div class="chipline" style="align-items:baseline;margin-top:4px"><span class="ital" style="font-size:20px">View as</span>
@@ -112,27 +116,44 @@ function accountMenu() {
 }
 
 function renderSignIn() {
+  const mode = S.busy.mode || 'in'; // in | new | link
   const sent = S.busy.sent;
   app.innerHTML = `<div class="wrap center"><div class="signin">
     <div class="mark" style="font-size:56px">dovit</div>
     <h1 style="margin-top:22px">Your saved places, <em>made personal.</em></h1>
     <p class="lede">Everything you've saved in Google Maps, your notes, and what people say about each place, turned into days worth having.</p>
-    ${sent ? `<p class="lede" style="margin-top:32px"><span class="ital" style="font-size:24px">Check your email.</span><br>We sent a sign-in link to ${esc(sent)}. Open it on this device.</p><button class="link" data-act="again" style="margin-top:12px">Use a different email</button>`
+    ${sent ? `<p class="lede" style="margin-top:32px"><span class="ital" style="font-size:24px">Check your email.</span><br>${esc(sent)}</p><button class="link" data-mode="in" style="margin-top:12px">Back</button>`
     : `<form id="signin" style="margin-top:36px;max-width:440px">
       <label class="ask" for="em">Your email</label>
-      <input class="field" id="em" type="email" autocomplete="email" required placeholder="you@example.com">
-      <button class="btn" style="margin-top:20px">Send me a sign-in link</button>
-      <p class="hint">No password. Dovit is in private beta.</p>
+      <input class="field" id="em" type="email" autocomplete="email" required placeholder="you@example.com" value="${esc(S.busy.email || '')}">
+      ${mode !== 'link' ? `<label class="ask" for="pw" style="margin-top:18px">${mode === 'new' ? 'Choose a password' : 'Password'}</label>
+      <input class="field" id="pw" type="password" autocomplete="${mode === 'new' ? 'new-password' : 'current-password'}" minlength="8" required placeholder="at least 8 characters">` : ''}
+      ${mode === 'new' ? `<label class="ask" for="nm" style="margin-top:18px">What should Dovit call you?</label><input class="field" id="nm" autocomplete="nickname" maxlength="40" placeholder="Your first name">` : ''}
+      <button class="btn" style="margin-top:22px">${mode === 'new' ? 'Create my atlas' : mode === 'link' ? 'Email me a sign-in link' : 'Sign in'}</button>
+      <p class="err" id="sierr" role="alert">${esc(S.busy.err || '')}</p>
+      <div class="chipline" style="margin-top:6px">
+        ${mode !== 'new' ? '<button type="button" class="link" data-mode="new">New here? Create an account</button>' : '<button type="button" class="link" data-mode="in">I already have an account</button>'}
+        ${mode !== 'link' ? '<button type="button" class="link" data-mode="link">Email me a link instead</button>' : '<button type="button" class="link" data-mode="in">Use a password</button>'}
+      </div>
+      <p class="hint">Dovit is in private beta.</p>
     </form>`}
   </div></div>`;
+  app.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { S.busy.email = $('#em')?.value || S.busy.email; S.busy.mode = b.dataset.mode; S.busy.err = ''; S.busy.sent = null; renderSignIn(); }));
   $('#signin')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const email = $('#em').value.trim();
-    const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
-    if (error) return alert(error.message);
-    S.busy.sent = email; renderSignIn();
+    const email = $('#em').value.trim(); S.busy.email = email;
+    const pw = $('#pw')?.value; let res;
+    if (mode === 'link') res = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
+    else if (mode === 'new') res = await sb.auth.signUp({ email, password: pw, options: { data: { display_name: $('#nm').value.trim() || undefined }, emailRedirectTo: location.origin + location.pathname } });
+    else res = await sb.auth.signInWithPassword({ email, password: pw });
+    if (res.error) {
+      const m = res.error.message;
+      S.busy.err = /rate limit/i.test(m) ? 'Too many emails went out this hour. Try again in a little while, or use a password.' : /Invalid login/i.test(m) ? 'That email and password don’t match. If you signed in with a link before, use “Email me a link instead”, then set a password from your name menu.' : /already registered/i.test(m) ? 'There’s already an account with that email. Sign in instead.' : m;
+      return renderSignIn();
+    }
+    if (mode === 'link') { S.busy.sent = `We sent a sign-in link to ${email}. Open it on this device.`; return renderSignIn(); }
+    if (mode === 'new' && !res.data.session) { S.busy.sent = `Almost there: confirm your email at ${email}, then come back and sign in.`; return renderSignIn(); }
   });
-  $('[data-act="again"]')?.addEventListener('click', () => { S.busy.sent = null; renderSignIn(); });
 }
 
 /* --- nearby / orbit --- */
@@ -359,6 +380,7 @@ function wire() {
     $('#anchorhits').querySelectorAll('[data-anchor]').forEach((b) => b.addEventListener('click', () => { S.anchor = b.dataset.anchor; render(); }));
   });
   $('#dayform')?.addEventListener('submit', (e) => { e.preventDefault(); writeDay($('#ask').value); });
+  $('#pwform')?.addEventListener('submit', async (e) => { e.preventDefault(); const p = $('#npw').value; if (p.length < 8) return toast('Use at least 8 characters.'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : 'Password saved. You can sign in with it anywhere now.'); });
   $('#nameform')?.addEventListener('submit', (e) => { e.preventDefault(); saveName($('#dn').value); });
   $('#newlist')?.addEventListener('submit', (e) => { e.preventDefault(); newList($('#nl').value); });
   $('#follow')?.addEventListener('submit', (e) => { e.preventDefault(); follow($('#fe').value); });
