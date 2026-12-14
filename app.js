@@ -1,6 +1,6 @@
 // wander.earth — your saved places, made personal.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
-import { ART, WOBBLE, FOOTER } from './art.js?v=8';
+import { ART, WOBBLE, FOOTER } from './art.js?v=9';
 
 const SUPABASE_URL = 'https://mlmupewmjcfrjckkurwu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Ed860HAepDUk5YUSam0M0Q_c3Tm1_2X';
@@ -16,6 +16,7 @@ const S = {
   saves: [], lists: [], loading: true, anchor: null, sel: null, mood: 'all', hideBeen: false,
   q: '', results: null, browse: null, plan: null, planBusy: false, plans: [],
   follows: [], shared: [], people: [], adminMenu: false, toast: '', busy: {}, shot: null,
+  find: { q: '', results: null }, pending: null, requests: 0, here: null, recentAnchors: [],
 };
 const owner = () => S.viewAs || S.user?.id;
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -58,21 +59,24 @@ async function loadAll() {
     sb.rpc('is_admin'),
   ]);
   S.me = me; S.isAdmin = !!admin;
-  await loadSaves();
+  restoreAnchor();
+  await Promise.all([loadSaves(), loadRequests()]);
   S.loading = false;
   if (!S.saves.length && S.view === 'nearby') S.view = 'add';
-  render();
+  render(); pollPending();
 }
 
 async function loadSaves() {
   const o = owner();
-  const [saves, lists] = await Promise.all([
-    sb.from('saves').select('id, note, comment, status, raw_title, raw_url, source, my_rating, my_review, visit_count, last_visited, lookup_status, created_at, place_id, places(id, name, address, lat, lng, mood, primary_type, types, rating, rating_count, hours, vibes, crowd_summary, know, editorial_summary, maps_url)').eq('owner', o).order('created_at', { ascending: false }).limit(5000),
-    sb.from('lists').select('id, name, visibility, source, recommended_by, list_items(save_id)').eq('owner', o).order('name'),
-  ]);
-  S.saves = saves.data || []; S.lists = lists.data || [];
-  const located = S.saves.filter(hasLoc);
-  if (!S.anchor || !S.saves.find((s) => s.id === S.anchor)) S.anchor = located[0]?.id ?? null;
+  const cols = 'id, note, comment, status, raw_title, raw_url, source, my_rating, my_review, visit_count, last_visited, lookup_status, created_at, place_id, places(id, name, address, lat, lng, mood, primary_type, types, rating, rating_count, hours, vibes, crowd_summary, know, editorial_summary, maps_url, google_place_id, photos, enriched_at)';
+  const all = [];
+  for (let from = 0; from < 20000; from += 1000) { // the API returns at most 1,000 rows at a time
+    const { data, error } = await sb.from('saves').select(cols).eq('owner', o).order('created_at', { ascending: false }).range(from, from + 999);
+    if (error || !data?.length) break; all.push(...data); if (data.length < 1000) break;
+  }
+  const { data: lists } = await sb.from('lists').select('id, name, visibility, source, recommended_by, list_items(save_id)').eq('owner', o).order('name');
+  S.saves = all; S.lists = lists || [];
+  if (S.anchor && S.anchor !== 'here' && !S.saves.find((s) => s.id === S.anchor)) S.anchor = null;
 }
 
 /* ---------- views ---------- */
@@ -82,23 +86,24 @@ function render() {
   const nav = [['nearby', 'Wander nearby'], ['day', 'Write me a day'], ['search', 'Search & lists'], ['add', 'Add places'], ['friends', 'Friends']];
   const body = S.loading ? `<div class="wrap"><p class="ital" style="font-size:24px">Gathering your places…</p></div>`
     : v === 'nearby' ? viewNearby() : v === 'day' ? viewDay() : v === 'search' ? viewSearch() : v === 'add' ? viewAdd() : viewFriends();
+  const dot = S.requests ? '<i class="badge" aria-label="new friend request"></i>' : '';
   app.innerHTML = `
   <header class="top">
     <a class="mark" href="#" data-go="nearby" aria-label="wander.earth">wander<span style="color:var(--clay)">.earth</span></a>
-    <nav class="nav" aria-label="Views">${nav.map(([k, l]) => `<button class="word ${v === k ? 'on' : ''}" data-go="${k}">${l}</button>`).join('')}</nav>
-    <button class="word" data-act="menu" aria-expanded="${S.adminMenu}" style="color:var(--ink);font-family:var(--serif);font-size:22px">${esc(S.me?.display_name || 'You')}</button>
+    <nav class="nav" aria-label="Views">${nav.map(([k, l]) => `<button class="word ${v === k ? 'on' : ''}" data-go="${k}">${l}${k === 'friends' ? dot : ''}</button>`).join('')}</nav>
+    <button class="acct" data-act="menu" aria-expanded="${S.adminMenu}"><span class="sc muted">Account</span> <span class="serif" style="font-size:20px">${esc(S.me?.display_name || 'You')}</span> <span aria-hidden="true">▾</span></button>
   </header>
   ${S.adminMenu ? accountMenu() : ''}
   ${S.viewAs ? `<div class="banner"><span>You're viewing <strong>${esc(S.viewAsName)}</strong>'s account as beta admin. Anything you change is changed for them.</span><button class="link" data-act="back-to-me">Back to my atlas</button></div>` : ''}
   <div class="rule-art">${WOBBLE}</div>
   ${body}
-  <nav class="tabs" aria-label="Views">${tabBtn('nearby', 'Nearby', '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9" fill="none"/>')}${tabBtn('day', 'A day', '<path d="M4 6h16M4 12h10M4 18h13" fill="none"/>')}${tabBtn('search', 'Search', '<circle cx="11" cy="11" r="6" fill="none"/><path d="M20 20l-4.5-4.5" fill="none"/>')}${tabBtn('add', 'Add', '<path d="M12 5v14M5 12h14" fill="none"/>')}${tabBtn('friends', 'Friends', '<circle cx="9" cy="9" r="3.2" fill="none"/><circle cx="16.5" cy="10" r="2.6" fill="none"/><path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5M14.5 15.2c2.6-.4 4.6.9 5.5 3.8" fill="none"/>')}</nav>
+  <nav class="tabs" aria-label="Views">${tabBtn('nearby', 'Nearby', '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9" fill="none"/>')}${tabBtn('day', 'A day', '<path d="M4 6h16M4 12h10M4 18h13" fill="none"/>')}${tabBtn('search', 'Search', '<circle cx="11" cy="11" r="6" fill="none"/><path d="M20 20l-4.5-4.5" fill="none"/>')}${tabBtn('add', 'Add', '<path d="M12 5v14M5 12h14" fill="none"/>')}${tabBtn('friends', 'Friends', '<circle cx="9" cy="9" r="3.2" fill="none"/><circle cx="16.5" cy="10" r="2.6" fill="none"/><path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5M14.5 15.2c2.6-.4 4.6.9 5.5 3.8" fill="none"/>', dot)}</nav>
   ${S.sel ? sheet() : ''}
   ${FOOTER}
   ${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
   wire();
 }
-const tabBtn = (k, label, path) => `<button class="${S.view === k ? 'on' : ''}" data-go="${k}" aria-label="${label}"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" fill="currentColor" aria-hidden="true">${path}</svg><span>${label}</span></button>`;
+const tabBtn = (k, label, path, extra = '') => `<button class="${S.view === k ? 'on' : ''}" data-go="${k}" aria-label="${label}"><span style="position:relative;display:inline-block"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" fill="currentColor" aria-hidden="true">${path}</svg>${extra}</span><span>${label}</span></button>`;
 
 function accountMenu() {
   return `<div class="panel">
@@ -110,8 +115,8 @@ function accountMenu() {
       <div style="flex:1;min-width:200px"><label class="sc muted" for="npw">Set a new password</label>
       <input class="field" id="npw" type="password" minlength="8" autocomplete="new-password" placeholder="at least 8 characters"></div>
       <button class="link">Save</button></form>
-    <div class="chipline" style="align-items:baseline;margin-top:12px"><span class="muted" style="font-size:14px">${esc(S.user.email)}</span><button class="link" data-act="signout">Sign out</button></div>
-    ${S.isAdmin ? `<div style="margin-top:12px"><div class="sc muted">Beta admin · only you see this</div>
+    <div class="chipline" style="align-items:baseline;margin-top:14px"><span class="muted" style="font-size:14px">Signed in as ${esc(S.user.email)}</span><button class="btn" data-act="signout" style="min-height:40px;padding:8px 16px;box-shadow:none">Sign out</button></div>
+    ${S.isAdmin ? `<div style="margin-top:14px"><div class="sc muted">Beta admin · only you see this</div>
       <div class="chipline" style="align-items:baseline;margin-top:4px"><span class="ital" style="font-size:20px">View as</span>
       ${S.people.length ? S.people.filter((p) => p.id !== S.user.id).map((p) => `<button class="word" data-viewas="${p.id}" data-name="${esc(p.display_name || p.email)}" style="color:var(--ink);text-decoration:underline;text-underline-offset:4px">${esc(p.display_name || p.email)}</button>`).join('') || '<span class="muted">nobody else has signed up yet</span>' : '<button class="link" data-act="load-people">show people</button>'}</div></div>` : ''}
   </div>`;
@@ -158,175 +163,244 @@ function renderSignIn() {
   });
 }
 
+/* --- shared bits --- */
+const photoName = (s) => P(s).photos?.[0]?.name;
+const photoUrl = (name, w = 600) => `${SUPABASE_URL}/functions/v1/place-photo?n=${encodeURIComponent(name)}&w=${w}`;
+const thumb = (s, size = 44) => photoName(s) ? `<img class="thumb" src="${photoUrl(photoName(s), 160)}" alt="" loading="lazy" width="${size}" height="${size}" style="width:${size}px;height:${size}px">` : `<span class="thumb ph" style="width:${size}px;height:${size}px;background:${COL[moodOf(s)]}22"></span>`;
+const dirUrl = (s) => `https://www.google.com/maps/dir/?api=1&destination=${P(s).lat},${P(s).lng}${P(s).google_place_id ? `&destination_place_id=${P(s).google_place_id}` : ''}&travelmode=walking`;
+function anchorObj() {
+  if (S.anchor === 'here' && S.here) return { id: 'here', places: { name: 'Where you are', lat: S.here.lat, lng: S.here.lng } };
+  return S.saves.find((s) => s.id === S.anchor && hasLoc(s)) || null;
+}
+
+/* the add-a-place box: search Google by name, tap to save */
+function findBox(id = 'fp') {
+  const f = S.find;
+  return `<form class="findbox" data-find="${id}"><label class="ask" for="${id}">Add a place by name</label>
+    <div style="display:flex;gap:12px;align-items:flex-end"><input class="field big" id="${id}" type="search" autocomplete="off" placeholder="Kaikado Café, Kyoto" value="${esc(f.q)}" style="flex:1"><button class="btn">Find</button></div>
+    ${f.busy ? '<p class="status">Looking…</p>' : ''}${f.err ? `<p class="err">${esc(f.err)}</p>` : ''}
+    ${f.results?.length ? `<div style="margin-top:8px">${f.results.map((r, i) => `<div class="row" style="gap:14px">${r.photo ? `<img class="thumb" src="${photoUrl(r.photo, 160)}" alt="" width="48" height="48" style="width:48px;height:48px">` : '<span class="thumb ph" style="width:48px;height:48px"></span>'}
+      <span class="grow"><span class="serif" style="font-size:21px">${esc(r.name)}</span><span class="sub">${[r.kind, r.address].filter(Boolean).map(esc).join(' · ')}</span></span>
+      ${r.saved ? '<span class="ital" style="color:var(--sage);font-size:18px">Saved ✓</span>' : `<button class="btn" data-addfound="${i}" style="min-height:44px;padding:8px 16px">Save</button>`}</div>`).join('')}
+      <p class="hint">Saved places land in “Added by me”. Open one to add a note or put it on another list.</p></div>` : f.results && !f.busy ? '<p class="muted">Nothing found. Try adding the city, like “Kaikado Café Kyoto”.</p>' : ''}
+  </form>`;
+}
+
 /* --- nearby / orbit --- */
 function viewNearby() {
   const located = S.saves.filter(hasLoc);
   if (!located.length) return emptyState();
-  const a = S.saves.find((s) => s.id === S.anchor) || located[0];
+  const a = anchorObj();
+  if (!a) return pickAnchor();
   const near = located.filter((s) => s.id !== a.id).map((s) => ({ s, d: km(P(a), P(s)) })).map((x) => ({ ...x, mins: Math.max(1, Math.round(x.d / WALK_KM_PER_MIN)) })).filter((x) => x.mins <= 30).sort((x, y) => x.mins - y.mins);
   const ok = (s) => (!S.hideBeen || s.status !== 'been') && (S.mood === 'all' || moodOf(s) === S.mood || (S.mood === 'noted' && (s.note || s.my_review)));
+  const placed = []; // label boxes already drawn, in % of the orbit, so names don't pile on top of each other
   const dots = near.map(({ s, mins }) => {
     const r = Math.min(mins * 9.6, 296), t = bearing(P(a), P(s));
     const x = (320 + r * Math.sin(t)) / 6.4, y = (320 - r * Math.cos(t)) / 6.4, on = ok(s), sel = S.sel === s.id;
-    return `<button class="dot ${sel ? 'sel' : ''}" style="left:${x}%;top:${y}%;z-index:${sel ? 3 : 1}" data-open="${s.id}" aria-label="${esc(nameOf(s))}, ${mins} minutes">${mark(s, sel ? 18 : 13, on)}${on ? `<b style="${x > 66 ? 'right:34px' : 'left:34px'}">${esc(nameOf(s))}</b>` : ''}</button>`;
+    const right = x > 66, w = Math.min(36, nameOf(s).length * 1.3 + 4), x0 = right ? x - w : x, box = [x0, y - 2.5, x0 + w, y + 2.5];
+    const clash = placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]);
+    const label = on && (sel || !clash);
+    if (label) placed.push(box);
+    return `<button class="dot ${sel ? 'sel' : ''}" style="left:${x}%;top:${y}%;z-index:${sel ? 3 : 1}" data-open="${s.id}" aria-label="${esc(nameOf(s))}, ${mins} minute walk">${mark(s, sel ? 18 : 13, on)}${label ? `<b style="${right ? 'right:34px' : 'left:34px'}">${esc(nameOf(s))}</b>` : ''}</button>`;
   }).join('');
   const vis = near.filter(({ s }) => ok(s));
-  const ring = (label, f) => { const items = vis.filter(f); return `<div style="margin-top:18px"><div class="ital muted" style="font-size:18px">${label}</div>${items.length ? items.map(({ s, mins }) => `<button class="row" data-open="${s.id}">${mark(s, 10)}<span class="grow">${esc(nameOf(s))}</span><span class="muted" style="font-size:14px">${mins} min</span></button>`).join('') : '<div class="muted" style="padding:8px 0;font-size:15px">Nothing here for that mood.</div>'}</div>`; };
+  const ring = (label, f) => { const items = vis.filter(f); return `<div style="margin-top:18px"><div class="ital muted" style="font-size:18px">${label}</div>${items.length ? items.map(({ s, mins }) => `<button class="row" data-open="${s.id}">${thumb(s, 40)}<span class="grow">${esc(nameOf(s))}<span class="sub">${MOOD[moodOf(s)]}${s.status === 'been' ? ' · been' : ''}</span></span><span class="muted" style="font-size:14px">${mins} min walk</span></button>`).join('') : '<div class="muted" style="padding:8px 0;font-size:15px">Nothing here for that mood.</div>'}</div>`; };
+  const here = a.id === 'here';
   return `<main class="wrap"><div class="split"><section class="main">
-    <div class="art">${ART.oak}</div><div class="sc eyebrow">${esc(cityOf(a))}You came for one thing</div>
-    <h1>${esc(nameOf(a))}</h1>
-    <p class="lede">Everything you've saved within an easy walk of it, in rings of ten minutes.</p>
-    <div style="margin:16px 0 6px;max-width:520px;position:relative"><label class="sc muted" for="anchorq">Going somewhere else?</label>
-      <input class="field" id="anchorq" placeholder="Type a place you saved" autocomplete="off"><div id="anchorhits"></div></div>
-    <div class="moods" role="group" aria-label="Mood"><span class="lead">Show me</span>${MOODS.map(([k, l]) => `<button class="word ${S.mood === k ? 'on' : ''}" data-mood="${k}">${l}</button>`).join('')}</div>
+    <div class="art">${ART.oak}</div><div class="sc eyebrow">${here ? 'Right now' : esc(cityOf(a)) + 'You’re headed to'}</div>
+    <h1>${here ? 'What’s <em>near you</em>' : esc(nameOf(a))}</h1>
+    <p class="lede">Everything you've saved within a 30-minute walk${here ? '' : ' of it'}, in rings of ten minutes. Tap any dot to see the place.</p>
+    <div class="chipline" style="margin:14px 0 4px"><button class="link" data-act="change-anchor">Go somewhere else</button><button class="link" data-act="near-me">Use where I am</button>${here ? '' : `<a href="${dirUrl(a)}" target="_blank" rel="noopener">Directions there</a>`}</div>
+    <div class="moods" role="group" aria-label="Filter by mood"><span class="lead">Show me</span>${MOODS.map(([k, l]) => `<button class="word ${S.mood === k ? 'on' : ''}" data-mood="${k}" aria-pressed="${S.mood === k}">${l}</button>`).join('')}</div>
     <div class="orbit">
       <svg class="bg" viewBox="0 0 640 640" aria-hidden="true">
         <circle cx="320" cy="320" r="150" fill="#EBD6C8" opacity=".7"/>
         <circle cx="320" cy="320" r="296" fill="none" stroke="#C9BBA8" stroke-width="1.2"/>
         <circle cx="320" cy="320" r="192" fill="none" stroke="#C9BBA8" stroke-width="1.2" stroke-dasharray="1 7" stroke-linecap="round"/>
         <circle cx="320" cy="320" r="96" fill="#F7EFE6" stroke="#B9A994" stroke-width="1.2"/>
-        <text x="330" y="218" font-family="Instrument Serif" font-style="italic" font-size="15" fill="#6B6157">ten minutes</text>
-        <text x="330" y="122" font-family="Instrument Serif" font-style="italic" font-size="15" fill="#6B6157">twenty</text>
-        <text x="330" y="22" font-family="Instrument Serif" font-style="italic" font-size="15" fill="#6B6157">thirty</text>
+        <text x="330" y="218" font-family="Instrument Serif" font-style="italic" font-size="15" fill="#6B6157">10 min walk</text>
+        <text x="330" y="122" font-family="Instrument Serif" font-style="italic" font-size="15" fill="#6B6157">20 min</text>
+        <text x="330" y="40" font-family="Instrument Serif" font-style="italic" font-size="15" fill="#6B6157">30 min</text>
+        <g transform="translate(600 40)"><circle r="17" fill="#F7EFE6" stroke="#2A251F" stroke-width="1.2"/><path d="M0 -11 L5 4 L0 1 L-5 4Z" fill="#A4533F"/><text y="-21" text-anchor="middle" font-family="Hanken Grotesk" font-size="12" font-weight="600" fill="#2A251F">N</text></g>
         <circle cx="320" cy="320" r="11" fill="none" stroke="#2A251F" stroke-width="1.5"/><circle cx="320" cy="320" r="4" fill="#2A251F"/>
       </svg>${dots}
     </div>
-    <p class="muted" style="text-align:center;font-size:14px;margin-top:14px">Filled marks are places you want to go; open ones you've been. <button class="link" data-act="been">${S.hideBeen ? 'Show' : 'Hide'} the places I've been.</button></p>
+    <p class="muted" style="text-align:center;font-size:14px;margin-top:14px">Up is north. Filled dots: places you want to go. Open dots: places you've been. <button class="link" data-act="been">${S.hideBeen ? 'Show' : 'Hide'} the places I've been.</button></p>
   </section>
   <aside class="side">
-    <button class="cta" data-open="${a.id}">About ${esc(nameOf(a))}</button>
-    <div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:8px;margin-top:26px"><h3 style="font-size:30px">Also in orbit</h3><span class="muted" style="font-size:14px">${vis.length} of ${near.length}</span></div>
-    ${ring('within ten minutes', (x) => x.mins <= 10)}${ring('ten to twenty', (x) => x.mins > 10 && x.mins <= 20)}${ring('a longer walk', (x) => x.mins > 20)}
-    <button class="cta" style="margin-top:26px" data-act="day-from-here">Write me a day from here</button>
+    ${here ? '' : `<button class="cta" data-open="${a.id}">About ${esc(nameOf(a))}</button>`}
+    <div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:8px;margin-top:26px"><h3 style="font-size:30px">Also nearby</h3><span class="muted" style="font-size:14px">${vis.length} of ${near.length}</span></div>
+    ${ring('within 10 minutes', (x) => x.mins <= 10)}${ring('10 to 20 minutes', (x) => x.mins > 10 && x.mins <= 20)}${ring('20 to 30 minutes', (x) => x.mins > 20)}
+    <button class="cta" style="margin-top:26px" data-act="day-from-here">Plan a day from here</button>
   </aside></div></main>`;
+}
+
+function pickAnchor() {
+  const t = (S.busy.anchorq || '').trim().toLowerCase();
+  const hits = t ? S.saves.filter(hasLoc).filter((s) => nameOf(s).toLowerCase().includes(t) || (P(s).address || '').toLowerCase().includes(t)).slice(0, 8) : [];
+  const recent = (S.recentAnchors || []).map((id) => S.saves.find((s) => s.id === id)).filter(Boolean).slice(0, 5);
+  return `<main class="wrap" style="max-width:860px"><div class="art">${ART.oak}</div>
+    <div class="sc eyebrow">Wander nearby</div><h1>Where are you <em>headed?</em></h1>
+    <p class="lede">Pick a place you saved, or use where you are now. We’ll show everything else you saved within a walk of it.</p>
+    <div style="margin-top:26px"><button class="btn" data-act="near-me">Use where I am</button> ${S.busy.geo ? `<span class="status" style="margin-left:10px">${esc(S.busy.geo)}</span>` : ''}</div>
+    <div style="margin-top:30px;clear:both"><label class="ask" for="anchorq">Or type a place you saved</label>
+      <input class="field big" id="anchorq" autocomplete="off" placeholder="a café, a museum, a neighborhood…" value="${esc(S.busy.anchorq || '')}">
+      <div id="anchorhits">${hits.map((s) => `<button class="row" data-anchor="${s.id}">${thumb(s, 40)}<span class="grow">${esc(nameOf(s))}<span class="sub">${esc(P(s).address || '')}</span></span></button>`).join('')}${t && !hits.length ? '<p class="muted">None of your saved places match that.</p>' : ''}</div></div>
+    ${recent.length ? `<div style="margin-top:30px"><div class="sc muted">Recently</div>${recent.map((s) => `<button class="row" data-anchor="${s.id}">${thumb(s, 40)}<span class="grow">${esc(nameOf(s))}</span></button>`).join('')}</div>` : ''}
+  </main>`;
 }
 const cityOf = (s) => { const parts = (P(s).address || '').split(',').map((x) => x.trim()); return parts.length > 2 ? parts[parts.length - 2].replace(/\d+/g, '').trim() + ' · ' : ''; };
 
 function emptyState() {
   const pending = S.saves.filter((s) => s.lookup_status === 'pending').length;
   return `<main class="wrap"><div class="art">${ART.postcards}</div><div class="sc eyebrow">Nothing on the map yet</div><h1>Let's bring your <em>places in.</em></h1>
-    <p class="lede">${pending ? `${pending} places are waiting to be looked up.` : 'Start with your Google lists, a screenshot, or your Timeline.'}</p>
-    <button class="cta" style="margin-top:20px" data-go="add">Add places</button>${pending ? ` <button class="cta" style="margin-left:18px" data-act="enrich">Look them up now</button>` : ''}</main>`;
+    <p class="lede">${pending ? `${pending} of your places are still being looked up in the background. You can close the app — they’ll be ready when you come back.` : 'The quickest start: type the name of a place you love.'}</p>
+    <div style="margin-top:28px;max-width:640px;clear:both">${findBox('fp0')}</div></main>`;
 }
 
 /* --- place sheet --- */
 function sheet() {
   const s = S.saves.find((x) => x.id === S.sel); if (!s) return '';
-  const p = P(s), a = S.saves.find((x) => x.id === S.anchor);
-  const mins = a && hasLoc(a) && hasLoc(s) && a.id !== s.id ? Math.max(1, Math.round(km(P(a), p) / WALK_KM_PER_MIN)) : null;
+  const p = P(s), a = anchorObj();
+  const mins = a && hasLoc(s) && a.id !== s.id ? Math.max(1, Math.round(km(P(a), p) / WALK_KM_PER_MIN)) : null;
   const inLists = listsOf(s).map((l) => l.id);
+  const ph = p.photos?.[0];
+  const loadingDetails = s.place_id && !p.enriched_at;
   return `<div class="sheet-bg" data-act="close"></div><section class="sheet" role="dialog" aria-label="${esc(nameOf(s))}">
     <button class="close" data-act="close" aria-label="Close">×</button>
-    <div class="sc" style="color:${COL[moodOf(s)]}">${MOOD[moodOf(s)]}${p.primary_type ? ' · ' + esc(p.primary_type.replace(/_/g, ' ')) : ''}${mins ? ` · ${mins} min on foot` : ''}</div>
+    ${ph ? `<figure class="hero"><img src="${photoUrl(ph.name, 900)}" alt="${esc(nameOf(s))}"><figcaption>${ph.credit ? `Photo: ${esc(ph.credit)} · ` : ''}Google</figcaption></figure>` : ''}
+    <div class="sc" style="color:${COL[moodOf(s)]}">${MOOD[moodOf(s)]}${p.primary_type ? ' · ' + esc(p.primary_type.replace(/_/g, ' ')) : ''}${mins ? ` · ${mins} min walk` : ''}</div>
     <h2 style="margin-top:10px">${esc(nameOf(s))}</h2>
     ${p.address ? `<div class="muted" style="font-size:14px;margin-top:4px">${esc(p.address)}</div>` : ''}
-    <div class="chipline" style="margin-top:12px;align-items:baseline">
-      <button class="word ${s.status === 'want' ? 'on' : ''}" data-status="want">want to go</button>
-      <button class="word ${s.status === 'been' ? 'on' : ''}" data-status="been">been${s.visit_count ? ` · ${s.visit_count} visit${s.visit_count > 1 ? 's' : ''}` : ''}</button>
-      ${p.maps_url ? `<a href="${esc(p.maps_url)}" target="_blank" rel="noopener" style="font-size:15px">Open in Google Maps</a>` : ''}
+    <div class="actions">
+      ${hasLoc(s) ? `<a class="btn" href="${dirUrl(s)}" target="_blank" rel="noopener">Directions</a>` : ''}
+      ${hasLoc(s) ? `<button class="btn ghost" data-anchor="${s.id}">See what’s near this</button>` : ''}
     </div>
-    <blockquote class="note"><label class="sc" for="note" style="color:var(--clay)">You wrote</label>
-      <textarea class="field" id="note" rows="3" placeholder="Add a note for future you…" style="margin-top:6px">${esc(s.note || '')}</textarea></blockquote>
+    <div class="chipline" style="margin-top:14px;align-items:baseline"><span class="muted" style="font-size:14px">I…</span>
+      <button class="word ${s.status === 'want' ? 'on' : ''}" data-status="want" aria-pressed="${s.status === 'want'}">want to go</button>
+      <button class="word ${s.status === 'been' ? 'on' : ''}" data-status="been" aria-pressed="${s.status === 'been'}">have been${s.visit_count ? ` · ${s.visit_count} visit${s.visit_count > 1 ? 's' : ''}` : ''}</button>
+    </div>
+    <blockquote class="note"><label class="sc" for="note" style="color:var(--clay)">Your note</label>
+      <textarea class="field" id="note" rows="3" placeholder="Add a note for future you…" style="margin-top:6px">${esc(s.note || '')}</textarea>
+      <button class="link" data-act="save-note" style="margin-top:6px">Save note</button></blockquote>
     ${s.my_review ? `<p class="quote">Your review${s.my_rating ? ` (${s.my_rating}★)` : ''}: “${esc(s.my_review)}”</p>` : ''}
-    ${p.crowd_summary || p.editorial_summary ? `<div style="margin-top:24px"><div class="sc muted">What other people say</div><p style="margin:6px 0 0">${esc(p.crowd_summary || p.editorial_summary)}</p></div>` : s.lookup_status === 'pending' ? '<p class="muted" style="margin-top:22px">Not looked up yet.</p>' : ''}
+    ${p.crowd_summary || p.editorial_summary ? `<div style="margin-top:24px"><div class="sc muted">What other people say${p.rating ? ` · ${p.rating}★ from ${p.rating_count?.toLocaleString?.() ?? p.rating_count} reviews` : ''}</div><p style="margin:6px 0 0">${esc(p.crowd_summary || p.editorial_summary)}</p></div>` : loadingDetails ? '<p class="muted ital" style="margin-top:22px;font-size:19px">Reading what people say…</p>' : s.lookup_status === 'pending' ? '<p class="muted" style="margin-top:22px">Still being looked up — check back in a few minutes.</p>' : ''}
     ${p.know ? `<p style="margin:14px 0 0"><em class="serif" style="font-size:20px">Good to know —</em> ${esc(p.know)}</p>` : ''}
     ${p.vibes?.length ? `<p class="muted" style="margin:14px 0 0;font-size:15px">Feels like: <span class="ital" style="font-size:18px;color:var(--ink)">${p.vibes.map(esc).join(', ')}</span></p>` : ''}
-    ${p.hours?.length ? `<details style="margin-top:16px"><summary class="muted" style="cursor:pointer">Hours</summary><div style="font-size:14px;margin-top:6px">${p.hours.map(esc).join('<br>')}</div></details>` : ''}
-    <div style="margin-top:26px"><div class="sc muted">On your lists</div><div class="chipline" style="margin-top:4px">${S.lists.map((l) => `<button class="word ${inLists.includes(l.id) ? 'on' : ''}" data-togglelist="${l.id}" style="font-size:16px">${inLists.includes(l.id) ? '✓ ' : '+ '}${esc(l.name)}</button>`).join('') || '<span class="muted">No lists yet.</span>'}</div></div>
-    <div class="chipline" style="margin-top:26px"><button class="cta" data-anchor="${s.id}">Wander from here</button></div>
-    ${s.lookup_status === 'unsure' ? '<p class="hint" style="margin-top:16px">Matched by name — if this looks like the wrong place, tell Jay.</p>' : ''}
+    ${p.hours?.length ? `<details style="margin-top:16px"><summary class="muted" style="cursor:pointer">Opening hours</summary><div style="font-size:14px;margin-top:6px">${p.hours.map(esc).join('<br>')}</div></details>` : ''}
+    <div style="margin-top:26px"><div class="sc muted">On your lists — tap to add or remove</div><div class="chipline" style="margin-top:4px">${S.lists.map((l) => `<button class="word ${inLists.includes(l.id) ? 'on' : ''}" data-togglelist="${l.id}" aria-pressed="${inLists.includes(l.id)}" style="font-size:16px">${inLists.includes(l.id) ? '✓ ' : '+ '}${esc(l.name)}</button>`).join('') || '<span class="muted">No lists yet.</span>'}</div></div>
+    ${p.maps_url ? `<p style="margin-top:22px"><a href="${esc(p.maps_url)}" target="_blank" rel="noopener">Open in Google Maps</a></p>` : ''}
+    ${s.lookup_status === 'unsure' ? '<p class="hint" style="margin-top:10px">We matched this by name. If it looks like the wrong place, remove it and add it again by name.</p>' : ''}
+    <div style="margin-top:30px;padding-top:14px;border-top:1px dotted var(--line)"><button class="link danger" data-act="remove-place">${S.busy.confirmRemove === s.id ? 'Tap again to remove it for good' : 'Remove this place'}</button></div>
   </section>`;
 }
 
 /* --- write a day --- */
+const DAY_EXAMPLES = ['A slow morning: one great coffee, a walk somewhere green, lunch I’ve been meaning to try.', 'Art and culture all day, with a long lunch in the middle.', 'An easy evening: sunset somewhere pretty, then dinner and a drink nearby.'];
 function viewDay() {
-  const a = S.saves.find((s) => s.id === S.anchor);
+  const a = anchorObj();
   const plan = S.plan;
   return `<main class="wrap" style="max-width:980px">
     <div class="art">${ART.arc}</div><div class="sc eyebrow">Written from your saved places</div>
-    <h1>${plan ? esc(plan.title) : 'Write me <em>a day</em>'}</h1>
-    <form id="dayform" style="margin-top:26px">
-      <label class="ask" for="ask">What kind of day?</label>
-      <textarea class="field" id="ask" rows="3" style="margin-top:10px" placeholder="Temples before the crowds, one beautiful coffee, the river at dusk. Only places I saved.">${esc(S.busy.ask || '')}</textarea>
-      <p class="muted" style="font-size:15px;margin:10px 0 0">${a ? `Starting around <em class="serif" style="font-size:18px;color:var(--ink)">${esc(nameOf(a))}</em> · <button type="button" class="link" data-go="nearby">change</button>` : 'Pick a starting place in Wander nearby, or just describe where.'}</p>
-      <button class="cta" style="margin-top:14px" ${S.planBusy ? 'disabled' : ''}>${S.planBusy ? 'Writing your day…' : 'Write it'}</button>
+    <h1>${plan?.title ? esc(plan.title) : 'Plan me <em>a day</em>'}</h1>
+    <form id="dayform" style="margin-top:26px;clear:both">
+      <label class="ask" for="ask">What kind of day do you want?</label>
+      <textarea class="field" id="ask" rows="3" style="margin-top:10px" placeholder="Describe it in your own words…">${esc(S.busy.ask || '')}</textarea>
+      <div style="margin-top:10px"><div class="sc muted">Or start from one of these</div>${DAY_EXAMPLES.map((x, i) => `<button type="button" class="example" data-example="${i}">${esc(x)}</button>`).join('')}</div>
+      <p class="muted" style="font-size:15px;margin:14px 0 0">${a ? `Starting near <em class="serif" style="font-size:18px;color:var(--ink)">${esc(nameOf(a))}</em> · <button type="button" class="link" data-act="change-anchor">change</button>` : 'Tip: pick a starting point in Wander nearby first, or name a neighborhood above.'}</p>
+      <button class="btn" style="margin-top:16px" ${S.planBusy ? 'disabled' : ''}>${S.planBusy ? 'Writing your day…' : 'Plan my day'}</button>
+      ${S.planBusy ? `<p class="status ital" style="font-size:19px">${esc(S.busy.planMsg || 'Reading your saved places…')}</p><p class="hint">This takes about 30 seconds.</p>` : '<p class="hint">Takes about 30 seconds. Uses only places you saved, unless you ask for new ideas.</p>'}
     </form>
     ${plan?.error ? `<p class="err">${esc(plan.error)}</p>` : ''}
-    ${plan?.stops ? `<ol class="plan" style="margin-top:34px">${plan.stops.map((st) => `<li><div class="t">${esc(st.time)}</div><div class="b"><div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap">${st.id ? `<button class="n" style="background:none;border:0;padding:0;text-align:left" data-open="${st.id}">${esc(st.name)}</button>` : `<span class="n">${esc(st.name)}</span>`}<span class="muted" style="font-size:14px">${esc(st.walk || '')}${st.new ? ' · new suggestion' : ''}</span></div><p style="margin:6px 0 0;color:var(--ink-2)">${esc(st.why)}</p></div></li>`).join('')}</ol>
+    ${plan?.stops ? `<ol class="plan" style="margin-top:34px">${plan.stops.map((st) => { const s = st.id && S.saves.find((x) => x.id === st.id); return `<li><div class="t">${esc(st.time)}</div><div class="b"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${s ? thumb(s, 52) : ''}${st.id ? `<button class="n" style="background:none;border:0;padding:0;text-align:left" data-open="${st.id}">${esc(st.name)}</button>` : `<span class="n">${esc(st.name)}</span>`}<span class="muted" style="font-size:14px">${esc(st.walk || '')}${st.new ? ' · new idea' : ''}</span></div><p style="margin:6px 0 0;color:var(--ink-2)">${esc(st.why)}</p>${s && hasLoc(s) ? `<a href="${dirUrl(s)}" target="_blank" rel="noopener" style="font-size:14px">Directions</a>` : ''}</div></li>`; }).join('')}</ol>
       ${plan.left_out?.length ? `<div style="border-top:1px solid var(--ink);padding-top:22px;margin-top:8px"><div class="ital" style="font-size:24px">Left out, on purpose</div>${plan.left_out.map((l) => `<p style="margin:8px 0 0;color:var(--ink-2)"><strong>${esc(l.name)}</strong> — ${esc(l.why)}</p>`).join('')}</div>` : ''}` : ''}
-    ${S.plans.length ? `<div style="margin-top:48px"><div class="sc muted">Days you've written</div>${S.plans.map((p) => `<button class="row" data-plan="${p.id}"><span class="grow serif" style="font-size:20px">${esc(p.title || p.prompt)}</span><span class="muted" style="font-size:13px">${new Date(p.created_at).toLocaleDateString()}</span></button>`).join('')}</div>` : ''}
+    ${S.plans.length ? `<div style="margin-top:48px"><div class="sc muted">Days you've planned</div>${S.plans.map((p) => `<button class="row" data-plan="${p.id}"><span class="grow serif" style="font-size:20px">${esc(p.title || p.prompt)}</span><span class="muted" style="font-size:13px">${new Date(p.created_at).toLocaleDateString()}</span></button>`).join('')}</div>` : ''}
   </main>`;
 }
 
 /* --- search & lists --- */
 function viewSearch() {
   const res = S.results;
-  const browseName = S.lists.find((l) => l.id === S.browse)?.name;
+  const bl = S.lists.find((l) => l.id === S.browse);
   let rows;
   if (S.q.trim()) rows = res || [];
-  else rows = (S.browse ? S.saves.filter((s) => listsOf(s).some((l) => l.id === S.browse)) : S.saves).slice(0, 300).map((s) => ({ save_id: s.id, name: nameOf(s), note: s.note, matched_in: [] }));
+  else rows = (S.browse ? S.saves.filter((s) => listsOf(s).some((l) => l.id === S.browse)) : S.saves).slice(0, 200).map((s) => ({ save_id: s.id, name: nameOf(s), note: s.note, matched_in: [] }));
   if (S.q.trim() && S.browse) rows = rows.filter((r) => S.saves.find((s) => s.id === r.save_id && listsOf(s).some((l) => l.id === S.browse)));
+  const total = S.q.trim() ? rows.length : (S.browse ? (bl?.list_items || []).length : S.saves.length);
   return `<main class="wrap"><div class="split">
     <section class="side" style="max-width:380px;order:2">
       <div class="sc eyebrow">Your lists</div>
       <button class="row" data-browse=""><span class="grow serif" style="font-size:21px;${!S.browse ? 'font-style:italic;color:var(--clay)' : ''}">Everything</span><span class="muted" style="font-size:14px">${S.saves.length}</span></button>
       ${S.lists.map((l) => `<button class="row" data-browse="${l.id}"><span class="grow serif" style="font-size:21px;${S.browse === l.id ? 'font-style:italic;color:var(--clay)' : ''}">${esc(l.name)}</span><span class="muted" style="font-size:14px">${(l.list_items || []).length}</span></button>`).join('')}
       <form id="newlist" style="margin-top:26px"><label class="ask" for="nl" style="font-size:20px">Start a new list</label>
-        <div style="display:flex;gap:12px;align-items:flex-end"><input class="field" id="nl" placeholder="Rainy day Kyoto" style="flex:1"><button class="link">Make it</button></div></form>
-      <p class="hint">Add places to any list from a place's card.</p>
+        <div style="display:flex;gap:12px;align-items:flex-end"><input class="field" id="nl" placeholder="Rainy day ideas" style="flex:1"><button class="btn" style="min-height:44px;padding:8px 16px">Create</button></div></form>
+      <p class="hint">To put a place on a list, open the place and tap the list name.</p>
     </section>
     <section class="main" style="order:1">
       <div class="art">${ART.citrus}</div>
-      <label class="ask" for="q" style="font-size:26px">Find it by name, note, review, vibe or kind of place</label>
-      <input class="field big" id="q" type="search" value="${esc(S.q)}" placeholder="quiet coffee, rainy day, temples, “go early”…" autocomplete="off">
-      <p class="muted" style="font-size:14px;margin:12px 0 4px">${rows.length} ${rows.length === 1 ? 'place' : 'places'}${browseName ? ` in ${esc(browseName)}` : ''}${S.q.trim() ? ` for “${esc(S.q.trim())}”` : ''}</p>
-      <div id="results">${rows.map((r) => { const s = S.saves.find((x) => x.id === r.save_id) || {}; return `<div class="result">${mark(s, 12)}<div style="flex:1;min-width:0"><button class="name" data-open="${r.save_id}">${esc(r.name)}</button>
+      <label class="ask" for="q" style="font-size:26px">Search your places</label>
+      <p class="muted" style="margin:2px 0 0;font-size:15px">By name, your notes, what reviewers say, a feeling, or a kind of place.</p>
+      <input class="field big" id="q" type="search" value="${esc(S.q)}" placeholder="quiet coffee, rainy day, temples…" autocomplete="off" style="clear:both">
+      ${bl ? `<div class="listbar">
+        ${S.busy.renaming === bl.id ? `<form id="renamelist" style="display:flex;gap:12px;align-items:flex-end;flex:1"><input class="field" id="rn" value="${esc(bl.name)}" style="flex:1"><button class="btn" style="min-height:44px;padding:8px 16px">Save</button><button type="button" class="link" data-act="cancel-rename">Cancel</button></form>`
+          : `<span class="serif" style="font-size:24px;flex:1">${esc(bl.name)}</span><button class="link" data-act="rename-list">Rename</button><button class="link danger" data-act="delete-list">${S.busy.confirmDeleteList === bl.id ? 'Tap again to delete this list' : 'Delete list'}</button>`}
+      </div>${S.busy.confirmDeleteList === bl.id ? '<p class="hint">Deleting a list keeps the places themselves — they just won’t be grouped anymore.</p>' : ''}` : ''}
+      <p class="muted" style="font-size:14px;margin:12px 0 4px">${total} ${total === 1 ? 'place' : 'places'}${bl ? ` in ${esc(bl.name)}` : ''}${S.q.trim() ? ` matching “${esc(S.q.trim())}”` : ''}${!S.q.trim() && total > 200 ? ' · showing the 200 most recent — search to find the rest' : ''}</p>
+      <div id="results">${rows.map((r) => { const s = S.saves.find((x) => x.id === r.save_id) || {}; return `<div class="result">${thumb(s, 56)}<div style="flex:1;min-width:0"><button class="name" data-open="${r.save_id}">${esc(r.name)}</button>
         <div class="muted" style="font-size:14px">${[P(s).primary_type?.replace(/_/g, ' '), listsOf(s).map((l) => l.name).join(', ')].filter(Boolean).map(esc).join(' · ')}</div>
         ${r.matched_in?.length ? `<div class="found">found in ${r.matched_in.map(esc).join(', ')}</div>` : ''}
-        ${r.note ? `<p class="quote">“${esc(r.note)}”</p>` : ''}</div>${hasLoc(s) ? `<button class="link" data-anchor="${r.save_id}" style="font-size:14px;white-space:nowrap">Wander from here</button>` : ''}</div>`; }).join('')}</div>
-      ${S.browse ? `<button class="cta" style="margin-top:18px" data-act="day-from-list">Write a day from this list</button>` : ''}
+        ${r.note ? `<p class="quote">“${esc(r.note)}”</p>` : ''}</div></div>`; }).join('')}</div>
+      ${S.browse ? `<button class="cta" style="margin-top:18px" data-act="day-from-list">Plan a day from this list</button>` : ''}
+      <div style="margin-top:40px;padding-top:20px;border-top:1px dotted var(--line)">${findBox('fp1')}</div>
     </section></div></main>`;
 }
 
 /* --- add places --- */
 function viewAdd() {
   const st = S.busy;
-  const pending = S.saves.filter((s) => s.lookup_status === 'pending').length;
+  const pending = S.pending ?? S.saves.filter((s) => s.lookup_status === 'pending').length;
   return `<main class="wrap">
-    <div class="art">${ART.postcards}</div><div class="sc eyebrow">${S.viewAs ? `Adding to ${esc(S.viewAsName)}'s atlas` : 'Your own atlas, nobody else’s'}</div>
+    <div class="art">${ART.postcards}</div>
+    <div class="sc eyebrow">${S.viewAs ? `Adding to ${esc(S.viewAsName)}'s atlas` : 'Your own atlas, nobody else’s'}</div>
     <h1>${S.saves.length ? 'Add places' : `Welcome${S.me?.display_name && !S.viewAs ? ', <em>' + esc(S.me.display_name) + '.</em>' : '.'}`}</h1>
-    <p class="lede">Everything here is built from your saves and your notes alone. Nothing is shared unless you choose to.</p>
-    ${st.progress ? `<div class="panel" style="margin:24px 0 0"><div>${esc(st.progress.label)}</div><div class="progress"><i style="width:${st.progress.pct}%"></i></div></div>` : pending ? `<div class="panel" style="margin:24px 0 0">${pending} places are waiting to be looked up. <button class="link" data-act="enrich">Look them up now</button></div>` : ''}
-    <div class="grid2" style="margin-top:48px">
-      <div><div class="num">i.</div><h2 style="font-size:30px;margin-top:10px">Bring your Google lists</h2>
-        <p style="margin:8px 0 0;color:var(--ink-2)">At <a href="https://takeout.google.com" target="_blank" rel="noopener">takeout.google.com</a>, click Deselect all, tick <strong>Saved</strong> and <strong>Maps (your places)</strong>, and export. Drop the zip here, or the files inside it.</p>
-        <label class="drop" data-drop="takeout"><span class="ital">drop the Takeout zip</span><span style="font-size:14px">or tap to choose · .zip, .csv or .json</span><input type="file" id="f-takeout" accept=".zip,.csv,.json,application/zip,text/csv,application/json" multiple></label>
-        ${st.takeout ? `<p class="status">${esc(st.takeout)}</p>` : ''}</div>
-      <div><div class="num">ii.</div><h2 style="font-size:30px;margin-top:10px">Drop in a screenshot</h2>
-        <p style="margin:8px 0 0;color:var(--ink-2)">An Instagram post, a TikTok, a menu, a map, a sign on a door. wander.earth reads the places in it and asks before saving anything.</p>
-        ${S.shot ? shotReview() : `<label class="drop" data-drop="shot"><span class="ital">drop screenshots here</span><span style="font-size:14px">or tap to pick from your photos</span><input type="file" id="f-shot" accept="image/*" multiple></label>`}
+    <p class="lede">Only you see what you add here, unless you choose to share a list.</p>
+    ${pending ? `<div class="panel" style="margin:24px 0 0;clear:both"><span class="ital" style="font-size:20px">${pending.toLocaleString()} places are being looked up in the background.</span><br><span class="muted" style="font-size:15px">You can close the app — they’ll keep filling in on their own. Each one shows up on your map as soon as it’s found.</span></div>` : ''}
+    <div style="margin-top:40px;max-width:720px;clear:both">
+      <div class="sc eyebrow">The quickest way</div>
+      ${findBox('fp2')}
+    </div>
+    <div class="grid2" style="margin-top:56px">
+      <div><h2 style="font-size:30px">From a screenshot</h2>
+        <p style="margin:8px 0 0;color:var(--ink-2)">Saw a place on Instagram, TikTok, a menu or a sign? Add the screenshot and we’ll find the places in it. Nothing is saved until you say so.</p>
+        ${S.shot ? shotReview() : `<label class="drop" data-drop="shot"><span class="ital">Choose screenshots</span><span style="font-size:14px">from your photos, or drag them here</span><input type="file" id="f-shot" accept="image/*" multiple></label>`}
         ${st.shotmsg ? `<p class="status">${esc(st.shotmsg)}</p>` : ''}</div>
-      <div><div class="num">iii.</div><h2 style="font-size:30px;margin-top:10px">Places you've been</h2>
-        <p style="margin:8px 0 0;color:var(--ink-2)">Export your Timeline from your phone and drop the file here. Every place you've visited becomes “been”, with how often you went.</p>
-        <p class="hint">iPhone: Google Maps › your picture › Settings › Personal content › Export Timeline data. Android: phone Settings › Location › Location services › Timeline › Export Timeline data.</p>
-        <label class="drop" data-drop="timeline"><span class="ital">drop Timeline.json</span><span style="font-size:14px">or tap to choose</span><input type="file" id="f-timeline" accept=".json,application/json"></label>
+      <div><h2 style="font-size:30px">Everything from Google Maps</h2>
+        <p style="margin:8px 0 0;color:var(--ink-2)">Bring in all your saved lists and notes at once. Easiest on a computer:</p>
+        <ol class="steps"><li>Go to <a href="https://takeout.google.com" target="_blank" rel="noopener">takeout.google.com</a> and click <strong>Deselect all</strong>.</li><li>Tick <strong>Saved</strong> and <strong>Maps (your places)</strong>, then <strong>Next step</strong> › <strong>Create export</strong>.</li><li>Google emails you a download (minutes to a few hours). Download it, then add it below — no need to open it.</li></ol>
+        <label class="drop" data-drop="takeout"><span class="ital">Add the file from Google</span><span style="font-size:14px">usually named takeout-….zip</span><input type="file" id="f-takeout" accept=".zip,.csv,.json,application/zip,text/csv,application/json" multiple></label>
+        ${st.takeout ? `<p class="status">${esc(st.takeout)}</p>` : ''}</div>
+      <div><h2 style="font-size:30px">Places you’ve already been</h2>
+        <p style="margin:8px 0 0;color:var(--ink-2)">If Google has been keeping your Timeline, every place you’ve visited can show up as “been”, with how often you went.</p>
+        <ol class="steps"><li><strong>iPhone:</strong> open Google Maps › tap your picture › Settings › Personal content › <strong>Export Timeline data</strong>.</li><li><strong>Android:</strong> phone Settings › Location › Location services › Timeline › <strong>Export Timeline data</strong>.</li><li>Save the file, then add it below.</li></ol>
+        <label class="drop" data-drop="timeline"><span class="ital">Add your Timeline file</span><span style="font-size:14px">usually named Timeline.json or location-history.json</span><input type="file" id="f-timeline" accept=".json,application/json"></label>
         ${st.timeline ? `<p class="status">${esc(st.timeline)}</p>` : ''}</div>
-      <div><div class="num">iv.</div><h2 style="font-size:30px;margin-top:10px">Tell it what you love</h2>
-        <p style="margin:8px 0 14px;color:var(--ink-2)">A few words in your own voice. wander.earth reads them next to your notes when it writes your days.</p>
+      <div><h2 style="font-size:30px">Tell us what you love</h2>
+        <p style="margin:8px 0 14px;color:var(--ink-2)">A few words in your own voice. We use them, alongside your notes, when we plan your days.</p>
         <label for="taste" class="sc muted">I go out of my way for</label>
         <textarea class="field" id="taste" rows="3" style="margin-top:8px" placeholder="ceramics studios, natural wine, a hike that ends at a view…">${esc(S.viewAs ? (S.busy.otherTaste || '') : (S.me?.taste || ''))}</textarea>
-        <button class="link" data-act="save-taste" style="margin-top:10px">Save</button></div>
+        <button class="btn" data-act="save-taste" style="margin-top:12px;min-height:44px;padding:8px 18px">Save</button></div>
     </div></main>`;
 }
 function shotReview() {
   const sh = S.shot;
-  if (sh.reading) return `<div class="panel" style="margin:18px 0 0"><span class="ital" style="font-size:20px">Reading your screenshot…</span></div>`;
-  if (!sh.places.length) return `<div class="panel" style="margin:18px 0 0">No places found in that one. <button class="link" data-act="shot-clear">Try another</button></div>`;
-  return `<div class="panel" style="margin:18px 0 0"><div class="sc muted">Read from your screenshot${sh.poster ? ` · ${esc(sh.poster)}` : ''} · ${sh.places.length} place${sh.places.length > 1 ? 's' : ''}</div>
-    ${sh.places.map((p, i) => `<div style="display:flex;gap:14px;align-items:baseline;padding:12px 0;border-bottom:1px dotted var(--line)"><div style="flex:1;min-width:0"><div class="serif" style="font-size:23px;line-height:1.15">${esc(p.name)}</div><div class="muted" style="font-size:14px">${[p.kind, p.city].filter(Boolean).map(esc).join(' · ')}</div>${p.why ? `<div style="font-size:14px;color:var(--ink-2)">“${esc(p.why)}”</div>` : ''}</div><button class="word ${p.keep ? 'on' : ''}" data-keep="${i}" style="font-size:16px">${p.keep ? 'Keep' : 'Skipped'}</button></div>`).join('')}
-    <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:baseline;margin-top:14px">
-      <label style="font-size:14px">Save to <select id="shotlist" style="font:inherit;background:transparent;border:0;border-bottom:1px solid var(--ink)"><option value="">From screenshots</option>${S.lists.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select></label>
-      <span><button class="link" data-act="shot-clear" style="margin-right:16px">Cancel</button><button class="cta" data-act="shot-save">Save ${sh.places.filter((p) => p.keep).length}</button></span></div></div>`;
+  if (sh.reading) return `<div class="panel" style="margin:18px 0 0"><span class="ital" style="font-size:20px">Reading your screenshot…</span><br><span class="muted" style="font-size:14px">About 10 seconds.</span></div>`;
+  if (!sh.places.length) return `<div class="panel" style="margin:18px 0 0">We couldn’t find a place in that one. <button class="link" data-act="shot-clear">Try another</button></div>`;
+  return `<div class="panel" style="margin:18px 0 0"><div class="sc muted">Found in your screenshot${sh.poster ? ` · from ${esc(sh.poster)}` : ''} · tap to keep or skip</div>
+    ${sh.places.map((p, i) => `<div style="display:flex;gap:14px;align-items:center;padding:12px 0;border-bottom:1px dotted var(--line)"><div style="flex:1;min-width:0"><div class="serif" style="font-size:23px;line-height:1.15">${esc(p.name)}</div><div class="muted" style="font-size:14px">${[p.kind, p.city].filter(Boolean).map(esc).join(' · ')}</div>${p.why ? `<div style="font-size:14px;color:var(--ink-2)">“${esc(p.why)}”</div>` : ''}</div><button class="toggle ${p.keep ? 'on' : ''}" data-keep="${i}" aria-pressed="${p.keep}">${p.keep ? '✓ Keep' : 'Skip'}</button></div>`).join('')}
+    <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-top:14px">
+      <label style="font-size:14px">Save to <select id="shotlist" style="font:inherit;background:transparent;border:0;border-bottom:1px solid var(--ink);min-height:36px"><option value="">From screenshots</option>${S.lists.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select></label>
+      <span><button class="link" data-act="shot-clear" style="margin-right:16px">Cancel</button><button class="btn" data-act="shot-save" style="min-height:44px;padding:8px 18px">Save ${sh.places.filter((p) => p.keep).length}</button></span></div></div>`;
 }
 
 /* --- friends --- */
@@ -335,32 +409,33 @@ function viewFriends() {
   const followMe = S.follows.filter((f) => f.i_am === 'followee');
   const theirLists = S.shared;
   return `<main class="wrap"><div class="art">${ART.birds}</div><div class="sc eyebrow">Private by default</div><h1>Friends</h1>
-    <p class="lede">Nobody sees your places unless you say so. When you follow someone, they decide whether to let you in — and then only the lists they choose to share.</p>
-    <div class="split" style="margin-top:40px"><section class="main" style="flex-basis:380px">
-      <h3 style="border-bottom:1px solid var(--line);padding-bottom:8px">People you follow</h3>
-      ${iFollow.map((f) => `<div class="row" style="justify-content:space-between"><span class="grow"><span class="serif" style="font-size:24px">${esc(f.other_name)}</span><span class="sub">${f.status === 'accepted' ? 'Following' : 'Request sent — they decide'}</span></span><button class="link" data-unfollow="${f.followee}" style="font-size:14px">${f.status === 'accepted' ? 'Unfollow' : 'Cancel'}</button></div>`).join('') || '<p class="muted">Nobody yet.</p>'}
-      <form id="follow" style="margin-top:22px"><label class="ask" for="fe" style="font-size:20px">Follow someone by email</label>
-        <div style="display:flex;gap:12px;align-items:flex-end"><input class="field" id="fe" type="email" placeholder="name@example.com" style="flex:1"><button class="link">Ask</button></div>
-        <p class="hint">They'll see your request next time they open wander.earth.</p></form>
-      <h3 style="border-bottom:1px solid var(--line);padding:36px 0 8px">Who follows you</h3>
-      ${followMe.map((f) => `<div class="row"><span class="grow"><span class="serif" style="font-size:24px">${esc(f.other_name)}</span><span class="sub">${f.status === 'accepted' ? 'Can see your shared lists' : 'Wants to follow you'}</span></span>${f.status === 'pending' ? `<button class="link" data-accept="${f.follower}" style="margin-right:14px">Let them in</button><button class="link" data-decline="${f.follower}">Decline</button>` : `<button class="link" data-decline="${f.follower}" style="font-size:14px">Remove</button>`}</div>`).join('') || '<p class="muted">Nobody yet.</p>'}
-      ${theirLists.length ? `<h3 style="border-bottom:1px solid var(--line);padding:36px 0 8px">Shared with you</h3>${theirLists.map((l) => `<details style="border-bottom:1px dotted var(--line);padding:10px 0"><summary class="serif" style="font-size:22px;cursor:pointer">${esc(l.name)} <span class="muted" style="font-size:14px;font-family:var(--sans)">· ${esc(l.owner_name)} · ${(l.items || []).length}</span></summary>${(l.items || []).map((it) => `<div style="padding:8px 0 0 4px"><span class="serif" style="font-size:19px">${esc(it.name)}</span>${it.note ? `<div class="ital muted" style="font-size:16px">“${esc(it.note)}”</div>` : ''}</div>`).join('')}</details>`).join('')}` : ''}
+    <p class="lede">Nobody sees your places unless you say so. When someone asks to follow you, you decide — and then they only see the lists you choose to share.</p>
+    <div class="split" style="margin-top:40px;clear:both"><section class="main" style="flex-basis:380px">
+      ${followMe.some((f) => f.status === 'pending') ? `<div class="panel" style="margin:0 0 20px"><span class="ital" style="font-size:20px">Someone wants to follow you.</span> Say yes or no below.</div>` : ''}
+      <h3 style="border-bottom:1px solid var(--line);padding-bottom:8px">Who follows you</h3>
+      ${followMe.map((f) => `<div class="row"><span class="grow"><span class="serif" style="font-size:24px">${esc(f.other_name)}</span><span class="sub">${f.status === 'accepted' ? 'Can see the lists you share' : 'Wants to follow you'}</span></span>${f.status === 'pending' ? `<button class="btn" data-accept="${f.follower}" style="min-height:40px;padding:6px 14px;margin-right:12px">Let them follow</button><button class="link" data-decline="${f.follower}">No thanks</button>` : `<button class="link" data-decline="${f.follower}" style="font-size:14px">Remove</button>`}</div>`).join('') || '<p class="muted">Nobody yet.</p>'}
+      <h3 style="border-bottom:1px solid var(--line);padding:36px 0 8px">People you follow</h3>
+      ${iFollow.map((f) => `<div class="row" style="justify-content:space-between"><span class="grow"><span class="serif" style="font-size:24px">${esc(f.other_name)}</span><span class="sub">${f.status === 'accepted' ? 'Following' : 'Asked — waiting for them to say yes'}</span></span><button class="link" data-unfollow="${f.followee}" style="font-size:14px">${f.status === 'accepted' ? 'Unfollow' : 'Cancel'}</button></div>`).join('') || '<p class="muted">Nobody yet.</p>'}
+      <form id="follow" style="margin-top:22px"><label class="ask" for="fe" style="font-size:20px">Follow a friend</label>
+        <div style="display:flex;gap:12px;align-items:flex-end"><input class="field" id="fe" type="email" placeholder="the email they use for wander.earth" style="flex:1"><button class="btn" style="min-height:44px;padding:8px 16px">Ask</button></div>
+        <p class="hint">They’ll get a request next time they open wander.earth.</p></form>
+      ${theirLists.length ? `<h3 style="border-bottom:1px solid var(--line);padding:36px 0 8px">Shared with you</h3>${theirLists.map((l) => `<details style="border-bottom:1px dotted var(--line);padding:10px 0"><summary class="serif" style="font-size:22px;cursor:pointer">${esc(l.name)} <span class="muted" style="font-size:14px;font-family:var(--sans)">· ${esc(l.owner_name)} · ${(l.items || []).length} places</span></summary>${(l.items || []).map((it) => `<div style="padding:8px 0 0 4px"><span class="serif" style="font-size:19px">${esc(it.name)}</span>${it.note ? `<div class="ital muted" style="font-size:16px">“${esc(it.note)}”</div>` : ''}</div>`).join('')}</details>`).join('')}` : ''}
     </section>
     <section class="side">
       <h3 style="border-bottom:1px solid var(--line);padding-bottom:8px">What your followers can see</h3>
-      ${S.lists.map((l) => `<div class="row" style="justify-content:space-between"><span class="grow serif" style="font-size:21px">${esc(l.name)}</span><button class="word ${l.visibility === 'followers' ? 'on' : ''}" data-share="${l.id}" style="font-size:${l.visibility === 'followers' ? 19 : 15}px">${l.visibility === 'followers' ? 'Followers can see' : 'Private'}</button></div>`).join('') || '<p class="muted">No lists yet.</p>'}
-      <p class="hint">Every list starts private. Shared lists show their places and your notes, read-only.</p>
+      <p class="hint" style="margin-top:8px">Every list starts as just yours. Switch on the ones you want to share.</p>
+      ${S.lists.map((l) => { const on = l.visibility === 'followers'; return `<div class="row" style="justify-content:space-between"><span class="grow"><span class="serif" style="font-size:21px">${esc(l.name)}</span><span class="sub">${on ? 'Shared with your followers' : 'Only you'}</span></span><button class="switch ${on ? 'on' : ''}" data-share="${l.id}" role="switch" aria-checked="${on}" aria-label="Share ${esc(l.name)} with followers"><i></i></button></div>`; }).join('') || '<p class="muted">No lists yet.</p>'}
     </section></div></main>`;
 }
 
 /* ---------- events ---------- */
 function wire() {
   app.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); go(b.dataset.go); }));
-  app.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { S.sel = b.dataset.open; render(); }));
-  app.querySelectorAll('[data-anchor]').forEach((b) => b.addEventListener('click', () => { S.anchor = b.dataset.anchor; S.sel = null; S.view = 'nearby'; render(); window.scrollTo(0, 0); }));
+  app.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openPlace(b.dataset.open)));
+  app.querySelectorAll('[data-anchor]').forEach((b) => b.addEventListener('click', () => { setAnchor(b.dataset.anchor); S.sel = null; S.view = 'nearby'; render(); window.scrollTo(0, 0); }));
   app.querySelectorAll('[data-mood]').forEach((b) => b.addEventListener('click', () => { S.mood = b.dataset.mood; render(); }));
-  app.querySelectorAll('[data-browse]').forEach((b) => b.addEventListener('click', () => { S.browse = b.dataset.browse || null; render(); }));
-  app.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act)));
+  app.querySelectorAll('[data-browse]').forEach((b) => b.addEventListener('click', () => { S.browse = b.dataset.browse || null; S.busy.renaming = null; S.busy.confirmDeleteList = null; render(); }));
+  app.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); act(b.dataset.act); }));
   app.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', () => updateSave(S.sel, { status: b.dataset.status })));
   app.querySelectorAll('[data-togglelist]').forEach((b) => b.addEventListener('click', () => toggleList(S.sel, b.dataset.togglelist)));
   app.querySelectorAll('[data-viewas]').forEach((b) => b.addEventListener('click', () => viewAs(b.dataset.viewas, b.dataset.name)));
@@ -370,23 +445,21 @@ function wire() {
   app.querySelectorAll('[data-decline]').forEach((b) => b.addEventListener('click', () => answerFollow(b.dataset.decline, false)));
   app.querySelectorAll('[data-unfollow]').forEach((b) => b.addEventListener('click', () => unfollow(b.dataset.unfollow)));
   app.querySelectorAll('[data-plan]').forEach((b) => b.addEventListener('click', () => { const p = S.plans.find((x) => x.id === b.dataset.plan); S.plan = p.body; render(); window.scrollTo(0, 0); }));
+  app.querySelectorAll('[data-example]').forEach((b) => b.addEventListener('click', () => { S.busy.ask = DAY_EXAMPLES[+b.dataset.example]; render(); $('#ask')?.focus(); }));
+  app.querySelectorAll('[data-addfound]').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); addFound(+b.dataset.addfound); }));
+  app.querySelectorAll('form.findbox').forEach((f) => f.addEventListener('submit', (e) => { e.preventDefault(); findPlaces(f.querySelector('input').value); }));
 
-  const note = $('#note');
-  note?.addEventListener('change', () => updateSave(S.sel, { note: note.value.trim() || null }, true));
   const q = $('#q');
-  if (q) { q.addEventListener('input', () => { S.q = q.value; clearTimeout(wire.t); wire.t = setTimeout(runSearch, 220); }); if (S.view === 'search' && document.activeElement?.id !== 'q' && S.busy.focusQ) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
+  if (q) { q.addEventListener('input', () => { S.q = q.value; clearTimeout(wire.t); wire.t = setTimeout(runSearch, 250); }); if (S.busy.focusQ) { S.busy.focusQ = false; } }
   const aq = $('#anchorq');
-  aq?.addEventListener('input', () => {
-    const t = aq.value.trim().toLowerCase();
-    const hits = t ? S.saves.filter(hasLoc).filter((s) => nameOf(s).toLowerCase().includes(t)).slice(0, 6) : [];
-    $('#anchorhits').innerHTML = hits.map((s) => `<button class="row" data-anchor="${s.id}">${mark(s, 10)}<span class="grow">${esc(nameOf(s))}</span></button>`).join('');
-    $('#anchorhits').querySelectorAll('[data-anchor]').forEach((b) => b.addEventListener('click', () => { S.anchor = b.dataset.anchor; render(); }));
-  });
+  aq?.addEventListener('input', () => { S.busy.anchorq = aq.value; const pos = aq.selectionStart; render(); const n = $('#anchorq'); n?.focus(); try { n.setSelectionRange(pos, pos); } catch {} });
   $('#dayform')?.addEventListener('submit', (e) => { e.preventDefault(); writeDay($('#ask').value); });
+  $('#ask')?.addEventListener('input', (e) => { S.busy.ask = e.target.value; });
+  $('#newlist')?.addEventListener('submit', (e) => { e.preventDefault(); newList($('#nl').value); });
+  $('#renamelist')?.addEventListener('submit', (e) => { e.preventDefault(); renameList(S.browse, $('#rn').value); });
+  $('#follow')?.addEventListener('submit', (e) => { e.preventDefault(); follow($('#fe').value); });
   $('#pwform')?.addEventListener('submit', async (e) => { e.preventDefault(); const p = $('#npw').value; if (p.length < 8) return toast('Use at least 8 characters.'); const { error } = await sb.auth.updateUser({ password: p }); toast(error ? error.message : 'Password saved. You can sign in with it anywhere now.'); });
   $('#nameform')?.addEventListener('submit', (e) => { e.preventDefault(); saveName($('#dn').value); });
-  $('#newlist')?.addEventListener('submit', (e) => { e.preventDefault(); newList($('#nl').value); });
-  $('#follow')?.addEventListener('submit', (e) => { e.preventDefault(); follow($('#fe').value); });
   $('#f-takeout')?.addEventListener('change', (e) => importTakeout([...e.target.files]));
   $('#f-timeline')?.addEventListener('change', (e) => importTimeline(e.target.files[0]));
   $('#f-shot')?.addEventListener('change', (e) => readShots([...e.target.files]));
@@ -401,29 +474,36 @@ function go(v) {
   S.view = v; S.sel = null; S.adminMenu = false; S.busy.focusQ = v === 'search';
   if (v === 'friends') loadFriends();
   if (v === 'day') loadPlans();
+  if (v === 'add') pollPending();
   render(); window.scrollTo(0, 0);
 }
 
 async function act(a) {
-  if (a === 'close') { S.sel = null; render(); }
+  if (a === 'close') { S.sel = null; S.busy.confirmRemove = null; render(); }
   else if (a === 'been') { S.hideBeen = !S.hideBeen; render(); }
   else if (a === 'menu') { S.adminMenu = !S.adminMenu; render(); }
   else if (a === 'signout') { await sb.auth.signOut(); location.reload(); }
   else if (a === 'load-people') { const { data } = await sb.from('profiles').select('id, display_name, email').order('display_name'); S.people = data || []; render(); }
   else if (a === 'back-to-me') { S.viewAs = null; S.viewAsName = ''; S.sel = null; S.anchor = null; await loadSaves(); render(); }
-  else if (a === 'enrich') enrichLoop();
   else if (a === 'save-taste') saveTaste();
-  else if (a === 'day-from-here') { S.view = 'day'; loadPlans(); render(); }
-  else if (a === 'day-from-list') { const l = S.lists.find((x) => x.id === S.browse); S.busy.ask = `A good day using my “${l?.name}” list.`; S.view = 'day'; loadPlans(); render(); }
+  else if (a === 'save-note') { const n = $('#note'); if (n) updateSave(S.sel, { note: n.value.trim() || null }, true); }
+  else if (a === 'change-anchor') { S.anchor = null; S.busy.anchorq = ''; S.view = 'nearby'; S.sel = null; render(); window.scrollTo(0, 0); }
+  else if (a === 'near-me') nearMe();
+  else if (a === 'day-from-here') { S.view = 'day'; loadPlans(); render(); window.scrollTo(0, 0); }
+  else if (a === 'day-from-list') { const l = S.lists.find((x) => x.id === S.browse); S.busy.ask = `A good day using places from my “${l?.name}” list.`; S.view = 'day'; loadPlans(); render(); window.scrollTo(0, 0); }
   else if (a === 'shot-clear') { S.shot = null; render(); }
   else if (a === 'shot-save') saveShot();
+  else if (a === 'remove-place') removePlace();
+  else if (a === 'rename-list') { S.busy.renaming = S.browse; render(); $('#rn')?.focus(); }
+  else if (a === 'cancel-rename') { S.busy.renaming = null; render(); }
+  else if (a === 'delete-list') deleteList();
 }
 
 /* ---------- actions ---------- */
 async function updateSave(id, patch, quiet) {
   const s = S.saves.find((x) => x.id === id); Object.assign(s, patch);
   const { error } = await sb.from('saves').update(patch).eq('id', id);
-  if (error) toast(error.message); else if (!quiet) render(); else toast('Saved');
+  if (error) toast(error.message); else if (!quiet) render(); else toast('Note saved.');
 }
 async function toggleList(saveId, listId) {
   const l = S.lists.find((x) => x.id === listId); const has = l.list_items.some((li) => li.save_id === saveId);
@@ -447,9 +527,12 @@ function renderKeepFocus() { const q = $('#q'); const pos = q?.selectionStart; r
 
 async function writeDay(prompt) {
   prompt = prompt.trim(); if (!prompt) return;
-  S.busy.ask = prompt; S.planBusy = true; S.plan = null; render();
-  const { data, error } = await sb.functions.invoke('write-day', { body: { prompt, anchor_save_id: S.anchor, as_user: S.viewAs } });
-  S.planBusy = false;
+  S.busy.ask = prompt; S.planBusy = true; S.plan = null; S.busy.planMsg = 'Reading your saved places…'; render();
+  const msgs = ['Reading your notes…', 'Checking what’s open and how far apart things are…', 'Putting the day in a good order…', 'Almost there…'];
+  let k = 0; const tick = setInterval(() => { S.busy.planMsg = msgs[Math.min(k++, msgs.length - 1)]; if (S.view === 'day') render(); }, 7000);
+  const a = anchorObj();
+  const { data, error } = await sb.functions.invoke('write-day', { body: { prompt, anchor_save_id: S.anchor === 'here' ? null : S.anchor, anchor: a ? { lat: P(a).lat, lng: P(a).lng, name: nameOf(a) } : null, as_user: S.viewAs } });
+  clearInterval(tick); S.planBusy = false;
   S.plan = error ? { error: await fnError(error) } : data;
   loadPlans(); render();
 }
@@ -483,6 +566,7 @@ async function loadFriends() {
     sb.from('lists').select('id, name, owner, list_items(save_id, saves(note, raw_title, places(name)))').neq('owner', S.user.id).eq('visibility', 'followers'),
   ]);
   S.follows = f || [];
+  S.requests = S.follows.filter((x) => x.i_am === 'followee' && x.status === 'pending').length;
   const okOwners = new Set(S.follows.filter((x) => x.i_am === 'follower' && x.status === 'accepted').map((x) => x.followee));
   const names = Object.fromEntries(S.follows.map((x) => [x.followee, x.other_name]));
   S.shared = (lists || []).filter((l) => okOwners.has(l.owner)).map((l) => ({ name: l.name, owner_name: names[l.owner] || 'A friend', items: (l.list_items || []).map((li) => ({ name: li.saves?.places?.name || li.saves?.raw_title, note: li.saves?.note })) }));
@@ -606,23 +690,12 @@ async function importTimeline(file) {
   } catch (e) { say('Couldn’t read that file: ' + (e.message || e)); }
 }
 
-let enriching = false;
 async function enrichLoop() {
-  if (enriching) return; enriching = true;
-  let total = S.saves.filter((s) => s.lookup_status === 'pending').length || 1, failures = 0;
-  try {
-    while (true) {
-      const { data, error } = await sb.functions.invoke('enrich-places', { body: { limit: 15, as_user: S.viewAs } });
-      if (error) { const m = await fnError(error); S.busy.progress = { label: m, pct: 0 }; render(); if (/not set/.test(m) || ++failures > 3) break; await new Promise((r) => setTimeout(r, 2500)); continue; }
-      total = Math.max(total, data.remaining + 15);
-      S.busy.progress = { label: data.remaining ? `Looking up your places… ${data.remaining} to go` : 'All looked up.', pct: Math.round(100 * (1 - data.remaining / total)) }; render();
-      if (!data.remaining) break;
-    }
-  } finally {
-    enriching = false; await loadSaves();
-    setTimeout(() => { if (S.busy.progress?.label === 'All looked up.') { S.busy.progress = null; } render(); }, 2500);
-    render();
-  }
+  // Lookups now run on the server every 30 seconds; this just gives them a nudge and starts the progress note.
+  const { data, error } = await sb.functions.invoke('enrich-places', { body: { limit: 10, as_user: S.viewAs } });
+  if (error) toast(await fnError(error));
+  if (data?.paused) toast('Place lookups are paused for a moment. Your places are saved and will fill in later.');
+  await loadSaves(); pollPending();
 }
 
 async function readShots(files) {
@@ -653,6 +726,91 @@ async function saveShot() {
   await sb.from('imports').update({ status: 'saved' }).in('id', [...new Set(keep.map((p) => p.import_id))]);
   S.shot = null; S.busy.shotmsg = `Saved ${keep.length}. Looking them up — if you already had one, they’ll merge.`;
   await loadSaves(); render(); enrichLoop();
+}
+
+/* ---------- new actions ---------- */
+function setAnchor(id) {
+  S.anchor = id;
+  if (id && id !== 'here') { S.recentAnchors = [id, ...(S.recentAnchors || []).filter((x) => x !== id)].slice(0, 6); }
+  try { localStorage.setItem('we.anchor.' + owner(), JSON.stringify({ anchor: id, here: S.here, recent: S.recentAnchors })); } catch {}
+}
+function restoreAnchor() {
+  try { const j = JSON.parse(localStorage.getItem('we.anchor.' + owner()) || 'null'); if (j) { S.anchor = j.anchor; S.here = j.here; S.recentAnchors = j.recent || []; } } catch {}
+}
+function nearMe() {
+  if (!navigator.geolocation) { S.busy.geo = 'Your browser can’t share your location.'; return render(); }
+  S.busy.geo = 'Finding you… (allow location if your phone asks)'; render();
+  navigator.geolocation.getCurrentPosition((pos) => {
+    S.here = { lat: pos.coords.latitude, lng: pos.coords.longitude }; S.busy.geo = '';
+    setAnchor('here'); S.view = 'nearby'; render(); window.scrollTo(0, 0);
+  }, (err) => { S.busy.geo = err.code === 1 ? 'Location is turned off for this site. You can type a place instead.' : 'Couldn’t find your location. Try typing a place instead.'; render(); }, { enableHighAccuracy: false, timeout: 12000, maximumAge: 120000 });
+}
+function openPlace(id) {
+  S.sel = id; S.busy.confirmRemove = null; render();
+  const s = S.saves.find((x) => x.id === id);
+  if (s?.place_id && !P(s).enriched_at && !openPlace.loading?.has(s.place_id)) loadDetails(s);
+}
+async function loadDetails(s) {
+  openPlace.loading = openPlace.loading || new Set(); openPlace.loading.add(s.place_id);
+  const { data, error } = await sb.functions.invoke('place-details', { body: { place_id: s.place_id } });
+  openPlace.loading.delete(s.place_id);
+  if (error || !data) { if (s.places) s.places.enriched_at = 'failed'; return render(); }
+  S.saves.filter((x) => x.place_id === s.place_id).forEach((x) => Object.assign(x.places, data));
+  if (S.sel === s.id) render();
+}
+async function findPlaces(q) {
+  q = (q || '').trim(); S.find.q = q; if (q.length < 2) return;
+  S.find.busy = true; S.find.err = ''; render();
+  const loc = S.here || (anchorObj() ? { lat: P(anchorObj()).lat, lng: P(anchorObj()).lng } : null);
+  const { data, error } = await sb.functions.invoke('find-place', { body: { q, ...(loc || {}) } });
+  S.find.busy = false;
+  if (error) { S.find.err = await fnError(error); S.find.results = []; } else S.find.results = data.places || [];
+  render();
+}
+async function addFound(i) {
+  const r = S.find.results[i]; if (!r || r.saved) return;
+  const o = owner();
+  const { data: list } = await sb.from('lists').upsert({ owner: o, name: 'Added by me', source: 'manual' }, { onConflict: 'owner,name' }).select('id').single();
+  const { data: save, error } = await sb.from('saves').upsert({ owner: o, raw_title: [r.name, r.address].filter(Boolean).join(', '), raw_url: `place:${r.id}`, timeline_place_id: r.id, source: 'manual' }, { onConflict: 'owner,raw_url', defaultToNull: false }).select('id').single();
+  if (error) return toast(error.message);
+  if (list) await sb.from('list_items').upsert({ list_id: list.id, save_id: save.id }, { onConflict: 'list_id,save_id', ignoreDuplicates: true });
+  r.saved = true; toast(`Saved ${r.name}.`); render();
+  await sb.functions.invoke('enrich-places', { body: { limit: 5, as_user: S.viewAs } });
+  await loadSaves(); render();
+}
+async function removePlace() {
+  const id = S.sel; if (!id) return;
+  if (S.busy.confirmRemove !== id) { S.busy.confirmRemove = id; return render(); }
+  const { error } = await sb.from('saves').delete().eq('id', id);
+  if (error) return toast(error.message);
+  S.saves = S.saves.filter((s) => s.id !== id); S.lists.forEach((l) => { l.list_items = (l.list_items || []).filter((li) => li.save_id !== id); });
+  if (S.anchor === id) setAnchor(null);
+  S.sel = null; S.busy.confirmRemove = null; toast('Removed.'); render();
+}
+async function renameList(id, name) {
+  name = (name || '').trim(); if (!name) return;
+  const { error } = await sb.from('lists').update({ name }).eq('id', id);
+  if (error) return toast(error.code === '23505' ? 'You already have a list with that name.' : error.message);
+  const l = S.lists.find((x) => x.id === id); l.name = name; S.busy.renaming = null; S.lists.sort((a, b) => a.name.localeCompare(b.name)); render();
+}
+async function deleteList() {
+  const id = S.browse; if (!id) return;
+  if (S.busy.confirmDeleteList !== id) { S.busy.confirmDeleteList = id; return render(); }
+  const { error } = await sb.from('lists').delete().eq('id', id);
+  if (error) return toast(error.message);
+  S.lists = S.lists.filter((l) => l.id !== id); S.browse = null; S.busy.confirmDeleteList = null; toast('List deleted. Your places are still here.'); render();
+}
+async function pollPending() {
+  clearTimeout(pollPending.t);
+  const { count } = await sb.from('saves').select('id', { count: 'exact', head: true }).eq('owner', owner()).eq('lookup_status', 'pending');
+  const before = S.pending; S.pending = count || 0;
+  if (before && S.pending < before) await loadSaves();
+  render();
+  if (S.pending && (S.view === 'add' || S.view === 'nearby')) pollPending.t = setTimeout(pollPending, 20000);
+}
+async function loadRequests() {
+  const { data } = await sb.rpc('my_follows');
+  S.requests = (data || []).filter((f) => f.i_am === 'followee' && f.status === 'pending').length;
 }
 
 boot();
