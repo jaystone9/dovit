@@ -1,6 +1,6 @@
 // wander.earth — your saved places, made personal.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
-import { ART, WOBBLE, FOOTER } from './art.js?v=15';
+import { ART, WOBBLE, FOOTER } from './art.js?v=16';
 
 const SUPABASE_URL = 'https://mlmupewmjcfrjckkurwu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Ed860HAepDUk5YUSam0M0Q_c3Tm1_2X';
@@ -374,7 +374,7 @@ function planTabs() {
 const SRC_LABEL = { saved: 'my saved places', mix: 'a mix', new: 'new ideas' };
 function drawFrom() {
   const v = S.src || 'saved';
-  return `<div style="margin-top:16px"><div class="sc muted">Draw from</div><div class="modes" role="radiogroup" aria-label="Draw from" style="margin-top:4px">${['saved', 'mix', 'new'].map((k) => `<button type="button" role="radio" class="mode ${v === k ? 'on' : ''}" aria-checked="${v === k}" data-src="${k}">${SRC_LABEL[k]}</button>`).join('')}</div>
+  return `<div style="margin-top:18px"><div class="sc muted">Draw from</div><div class="modes" role="radiogroup" aria-label="Draw from" style="margin-top:4px">${['saved', 'mix', 'new'].map((k) => `<button type="button" role="radio" class="mode ${v === k ? 'on' : ''}" aria-checked="${v === k}" data-src="${k}">${SRC_LABEL[k]}</button>`).join('')}</div>
     <p class="hint" style="margin-top:4px">${v === 'saved' ? 'Only places you’ve saved.' : v === 'mix' ? 'Your saved places first, plus a few new ones that fit what you love.' : 'Mostly new places that fit what you love, with a saved favorite if it fits.'}</p></div>`;
 }
 const ideaThumb = (x, size) => x?.photo ? `<img class="thumb" src="${photoUrl(x.photo, 160)}" alt="" loading="lazy" width="${size}" height="${size}" style="width:${size}px;height:${size}px">` : `<span class="thumb ph" style="width:${size}px;height:${size}px"></span>`;
@@ -394,6 +394,7 @@ function viewShortlist() {
     <h1>${r?.title ? esc(r.title) : 'Make me <em>a shortlist</em>'}</h1>
     <p class="lede">Ask for the best few places for anything — a region, a kind of place, a feeling. You get a ranked shortlist with reasons, to look into and decide yourself.</p>
     <div style="clear:both;margin-top:22px">${planTabs()}</div>
+    ${drawFrom()}
     <form id="shortform" style="margin-top:22px">
       <label class="ask" for="sq">What are you looking for?</label>
       <textarea class="field" id="sq" rows="3" style="margin-top:10px" placeholder="Describe it in your own words…">${esc(S.busy.sq || '')}</textarea>
@@ -402,7 +403,6 @@ function viewShortlist() {
         <label style="font-size:15px">Look in <select id="slist" style="font:inherit;background:transparent;border:0;border-bottom:1px solid var(--ink);min-height:40px;max-width:60vw"><option value="">all my places</option>${S.lists.map((l) => `<option value="${l.id}" ${S.busy.slist === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>
         <label style="font-size:15px">How many <select id="scount" style="font:inherit;background:transparent;border:0;border-bottom:1px solid var(--ink);min-height:40px">${[3, 5, 8, 10].map((n) => `<option ${+(S.busy.scount || 5) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       </div>
-      ${drawFrom()}
       <button class="btn" style="margin-top:18px" ${S.shortBusy ? 'disabled' : ''}>${S.shortBusy ? 'Reading your places…' : 'Make my shortlist'}</button>
       <p class="hint">${S.shortBusy ? 'This takes about 30 seconds.' : `Takes about 30 seconds. Drawing from ${SRC_LABEL[S.src || 'saved']}.`}</p>
     </form>
@@ -426,12 +426,12 @@ function viewDay() {
     <div class="art">${ART.arc}</div><div class="sc eyebrow">${(S.src || 'saved') === 'saved' ? 'Written from your saved places' : 'Your places, plus new ideas'}</div>
     <h1>${plan?.title ? esc(plan.title) : 'Plan me <em>a day</em>'}</h1>
     <div style="clear:both;margin-top:22px">${planTabs()}</div>
+    ${drawFrom()}
     <form id="dayform" style="margin-top:22px;clear:both">
       <label class="ask" for="ask">What kind of day do you want?</label>
       <textarea class="field" id="ask" rows="3" style="margin-top:10px" placeholder="Describe it in your own words…">${esc(S.busy.ask || '')}</textarea>
       <div style="margin-top:10px"><div class="sc muted">Or start from one of these</div>${DAY_EXAMPLES.map((x, i) => `<button type="button" class="example" data-example="${i}">${esc(x)}</button>`).join('')}</div>
       <p class="muted" style="font-size:15px;margin:14px 0 0">${a ? `Starting near <em class="serif" style="font-size:18px;color:var(--ink)">${esc(nameOf(a))}</em> · <button type="button" class="link" data-act="change-anchor">change</button>` : 'Tip: pick a starting point in Wander nearby first, or name a neighborhood above.'}</p>
-      ${drawFrom()}
       <button class="btn" style="margin-top:16px" ${S.planBusy ? 'disabled' : ''}>${S.planBusy ? 'Writing your day…' : 'Plan my day'}</button>
       ${S.planBusy ? `<p class="status ital" style="font-size:19px">${esc(S.busy.planMsg || 'Reading your saved places…')}</p><p class="hint">This takes about 30 seconds.</p>` : `<p class="hint">Takes about 30 seconds. Drawing from ${SRC_LABEL[S.src || 'saved']}.</p>`}
     </form>
