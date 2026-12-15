@@ -2,7 +2,7 @@
 // Body: { prompt, anchor_save_id?, anchor?: {lat,lng,name}, source?: "saved"|"mix"|"new", as_user? }
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { askJSON, findIdeas, MODE_TEXT } from "./ideas.ts";
+import { askJSON, findIdeas, MODE_TEXT, resolvePicks } from "./ideas.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 const escRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -86,15 +86,15 @@ async function handle(req: Request) {
 
   const sys = `You plan one day for a person. ${MODE_TEXT[source]}
 If none of their places fit the area they asked about, say so plainly and never switch to a different city or country.
-Saved places have plain ids; NEW_IDEAS have ids starting "g:". Only use ids from these lists.
+Saved places have plain ids; NEW_IDEAS have ids starting "g:". Only use ids from these lists, copied exactly (keep the "g:" on new ideas).
 Write warmly, simply and specifically, like a friend who read their notes. Quote their notes when useful. For new ideas, say plainly why they fit this person's interests, and never invent facts like prices or hours. Respect opening hours when given. Order stops so the walking makes sense using coordinates; estimate walk minutes at about 80 m per minute, written like "12 min walk"; if two stops are more than about 2.5 km apart, suggest a short train, bus or taxi instead, like "15 min by train". Group stops by neighborhood. If there is no fixed starting point, choose a good one yourself.
 Answer with the answer tool, in this shape: {"title": string, "stops": [{"time": "9:30", "id": string, "name": string, "walk": string, "why": string}], "left_out": [{"name": string, "why": string}]}. 4 to 9 stops.`;
   const msg = `Their request: ${body.prompt}\n${center ? (center.named ? `Area: ${center.name} (only their places around here are included)\n` : `Starting point: ${center.name ?? "where they are now"}\n`) : ""}What they love, in their words: ${prof?.taste ?? "(not written yet)"}\nTHEIR SAVED PLACES:\n${JSON.stringify(places)}\nNEW_IDEAS:\n${JSON.stringify(newIdeas)}`;
-  const plan: any = await askJSON(aKey, sys, msg, { type: "object", properties: { title: { type: "string" }, stops: { type: "array", items: { type: "object", properties: { time: { type: "string" }, id: { type: "string" }, name: { type: "string" }, walk: { type: "string" }, why: { type: "string" } }, required: ["time", "id", "name", "why"] } }, left_out: { type: "array", items: { type: "object", properties: { name: { type: "string" }, why: { type: "string" } }, required: ["name", "why"] } } }, required: ["title", "stops"] }, 3000);
+  const plan: any = await askJSON(aKey, sys, msg, { type: "object", properties: { title: { type: "string" }, stops: { type: "array", items: { type: "object", properties: { time: { type: "string" }, id: { type: "string" }, name: { type: "string" }, walk: { type: "string" }, why: { type: "string" } }, required: ["time", "id", "name", "why"] } }, left_out: { type: "array", items: { type: "object", properties: { name: { type: "string" }, why: { type: "string" } }, required: ["name", "why"] } } }, required: ["title", "stops"] }, 6000);
   if (!plan) return Response.json({ error: "Couldn't plan the day right now. Try again in a minute." }, { status: 502, headers: cors });
-  const byG = new Map(ideas.map((x) => ["g:" + x.gid, x]));
-  const savedIds = new Set(places.map((p) => p.id));
-  plan.stops = (plan.stops ?? []).filter((st: any) => savedIds.has(st.id) || byG.has(st.id)).map((st: any) => byG.has(st.id) ? { ...st, new: true, idea: byG.get(st.id), id: null } : st);
+  const rawStops = plan.stops;
+  plan.stops = resolvePicks(rawStops, places, ideas);
+  if (!plan.stops.length) console.error("no stops matched", String(JSON.stringify(rawStops ?? null)).slice(0, 600));
   plan.source = source;
   const { data: saved } = await db.from("itineraries").insert({ owner, title: plan.title, prompt: body.prompt, anchor_save_id: anchorSave?.id ?? null, body: plan }).select("id").single();
   return Response.json({ id: saved?.id, ...plan }, { headers: cors });

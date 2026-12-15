@@ -37,7 +37,7 @@ function parseLoose(text: string) {
   try { return JSON.parse(text.slice(i, j + 1)); } catch { return null; }
 }
 export async function askJSON(aKey: string, sys: string, msg: string, schema: any, maxTokens: number) {
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++, maxTokens *= 2) {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST", headers: { "x-api-key": aKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({ model: Deno.env.get("DOVIT_WRITER_MODEL") ?? "claude-sonnet-5-5", max_tokens: maxTokens,
@@ -47,6 +47,7 @@ export async function askJSON(aKey: string, sys: string, msg: string, schema: an
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { console.error("anthropic", r.status, JSON.stringify(j).slice(0, 300)); if (r.status < 500 && r.status !== 429) return null; continue; }
+    if (j.stop_reason === "max_tokens") { console.error("answer cut off at", maxTokens, "tokens; retrying with more room"); continue; }
     const out = j.content?.find((c: any) => c.type === "tool_use")?.input;
     if (out && typeof out === "object") return out;
     const text = (j.content ?? []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
@@ -55,4 +56,28 @@ export async function askJSON(aKey: string, sys: string, msg: string, schema: an
     console.error("no answer", attempt, j.stop_reason, text.slice(0, 200));
   }
   return null;
+}
+
+// Matches the AI's picks back to real places, forgiving small slips: a missing or extra "g:", stray spaces, or only a name.
+export function resolvePicks(items: any, saved: { id: string; name?: string }[], ideas: any[]) {
+  if (typeof items === "string") { try { items = JSON.parse(items); } catch { items = []; } }
+  if (!Array.isArray(items)) return [];
+  const norm = (t: any) => String(t ?? "").trim().toLowerCase();
+  const savedById = new Map(saved.map((x) => [norm(x.id), x]));
+  const ideaById = new Map(ideas.map((x) => [norm(x.gid), x]));
+  const savedByName = new Map(saved.filter((x) => x.name).map((x) => [norm(x.name), x]));
+  const ideaByName = new Map(ideas.filter((x) => x.name).map((x) => [norm(x.name), x]));
+  const out: any[] = [], seen = new Set<string>();
+  for (const it of items) {
+    if (!it || typeof it !== "object") continue;
+    const raw = norm(it.id), bare = raw.replace(/^g:/, "");
+    let s = savedById.get(raw) ?? savedById.get(bare);
+    let g = s ? null : ideaById.get(bare);
+    if (!s && !g) { s = savedByName.get(norm(it.name)); if (!s) g = ideaByName.get(norm(it.name)); }
+    const key = s ? "s" + s.id : g ? "g" + g.gid : "";
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(s ? { ...it, id: s.id } : { ...it, id: null, new: true, idea: g });
+  }
+  return out;
 }

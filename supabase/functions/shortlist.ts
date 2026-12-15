@@ -2,7 +2,7 @@
 // Body: { prompt, list_id?, count?, source?: "saved"|"mix"|"new", as_user? }
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { askJSON, findIdeas, MODE_TEXT } from "./ideas.ts";
+import { askJSON, findIdeas, MODE_TEXT, resolvePicks } from "./ideas.ts";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 const MAX_POOL = 600;
 const escRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -65,16 +65,16 @@ async function handle(req: Request) {
   });
   const newRows = ideas.map((x) => ({ id: "g:" + x.gid, name: x.name, kind: x.kind, where: (x.address ?? "").split(",").slice(-3).join(",").trim() }));
   const sys = `You help someone choose places. ${MODE_TEXT[source]} Pick up to ${count} that best fit their request and rank them.
-Saved places have plain ids; NEW_IDEAS have ids starting "g:". Only use ids from these lists.
+Saved places have plain ids; NEW_IDEAS have ids starting "g:". Only use ids from these lists, copied exactly (keep the "g:" on new ideas).
 Judge by name, kind, location, their own note, vibes and what people say. You may use well-known general knowledge (for example that a town is known for hot springs) but say so plainly in "to_check", and never invent specific facts like prices, hours or distances. For new ideas, say why they suit this person's interests.
 If fewer genuinely fit, return fewer and say why in "note". Write simply and warmly.
 Answer with the answer tool, in this shape: {"title": string, "note": string, "picks": [{"id": string, "name": string, "where": string, "why": [string, string], "to_check": string}]}`;
   const msg = `Their request: ${prompt}\nWhat they love, in their words: ${prof?.taste ?? "(not written)"}\nTHEIR SAVED PLACES (${rows.length}):\n${JSON.stringify(rows)}\nNEW_IDEAS (${newRows.length}):\n${JSON.stringify(newRows)}`;
-  const out: any = await askJSON(aKey, sys, msg, { type: "object", properties: { title: { type: "string" }, note: { type: "string" }, picks: { type: "array", items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, where: { type: "string" }, why: { type: "array", items: { type: "string" } }, to_check: { type: "string" } }, required: ["id", "name", "why"] } } }, required: ["title", "picks"] }, 2500);
+  const out: any = await askJSON(aKey, sys, msg, { type: "object", properties: { title: { type: "string" }, note: { type: "string" }, picks: { type: "array", items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, where: { type: "string" }, why: { type: "array", items: { type: "string" } }, to_check: { type: "string" } }, required: ["id", "name", "why"] } } }, required: ["title", "picks"] }, 6000);
   if (!out) return Response.json({ error: "Couldn't make the shortlist right now. Try again in a minute." }, { status: 502, headers: cors });
-  const byG = new Map(ideas.map((x) => ["g:" + x.gid, x]));
-  const valid = new Set(rows.map((x: any) => x.id));
-  out.picks = (out.picks ?? []).filter((p: any) => valid.has(p.id) || byG.has(p.id)).map((p: any) => byG.has(p.id) ? { ...p, id: null, new: true, idea: byG.get(p.id) } : p);
+  const raw = out.picks;
+  out.picks = resolvePicks(raw, rows, ideas);
+  if (!out.picks.length) console.error("no picks matched", String(JSON.stringify(raw ?? null)).slice(0, 600));
   out.kind = "shortlist"; out.source = source; out.considered = consideredAll; out.looked_at = rows.length; out.ideas = ideas.length;
   const { data: saved } = await db.from("itineraries").insert({ owner, title: out.title, prompt, body: out }).select("id").single();
   return Response.json({ id: saved?.id, ...out }, { headers: cors });
