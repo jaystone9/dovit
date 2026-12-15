@@ -30,19 +30,29 @@ export async function findIdeas(admin: any, queries: string[], near?: { lat: num
   return ideas;
 }
 
-// Asks Claude for a structured answer. Uses a forced tool so the reply is always valid JSON.
+// Asks Claude for a structured answer through an "answer" tool. Falls back to reading JSON from plain text.
+function parseLoose(text: string) {
+  const i = text.indexOf("{"), j = text.lastIndexOf("}");
+  if (i < 0 || j <= i) return null;
+  try { return JSON.parse(text.slice(i, j + 1)); } catch { return null; }
+}
 export async function askJSON(aKey: string, sys: string, msg: string, schema: any, maxTokens: number) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST", headers: { "x-api-key": aKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: Deno.env.get("DOVIT_WRITER_MODEL") ?? "claude-sonnet-5-5", max_tokens: maxTokens, system: sys,
-        tools: [{ name: "answer", description: "Give your answer.", input_schema: schema }], tool_choice: { type: "tool", name: "answer" },
+      body: JSON.stringify({ model: Deno.env.get("DOVIT_WRITER_MODEL") ?? "claude-sonnet-5-5", max_tokens: maxTokens,
+        system: sys + "\nAlways give your final answer by calling the answer tool exactly once. Do not write the answer as text.",
+        tools: [{ name: "answer", description: "Give your final answer.", input_schema: schema }], tool_choice: { type: "auto" },
         messages: [{ role: "user", content: msg }] }),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { console.error("anthropic", r.status, JSON.stringify(j).slice(0, 300)); if (r.status < 500 && r.status !== 429) return null; continue; }
     const out = j.content?.find((c: any) => c.type === "tool_use")?.input;
     if (out && typeof out === "object") return out;
+    const text = (j.content ?? []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
+    const loose = parseLoose(text);
+    if (loose) return loose;
+    console.error("no answer", attempt, j.stop_reason, text.slice(0, 200));
   }
   return null;
 }
